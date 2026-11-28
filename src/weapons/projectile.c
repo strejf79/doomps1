@@ -4,6 +4,7 @@
  */
 #include "engine/weapons.h"
 #include "engine/audio.h"
+#include "engine/dynlight.h"
 
 #include <psxgte.h>
 #include <string.h>
@@ -73,6 +74,12 @@ static void blast(
 		}
 	}
 	fx_burst(fx, (i16)(SCREEN_W / 2), (i16)(SCREEN_H / 2 - 20), 12);
+	{
+		DynLightWorld *dl = dynlight_get_active();
+		if (dl) {
+			dynlight_explosion(dl, (i16)cx, (i16)cz);
+		}
+	}
 }
 
 i16 weapon_rocket(ProjectileWorld *pw, EntityWorld *ew, const World *w, Player *player)

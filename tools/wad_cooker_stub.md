@@ -1,6 +1,6 @@
 # WAD → `.map.bin` + wall TIM cooker
 
-## Maps (DPM1 v2)
+## Maps (DPM1 v3)
 
 ```bash
 python3 tools/cook_map.py --wad path/to/freedoom1.wad --map E1M1 \
@@ -16,6 +16,8 @@ python3 tools/cook_map.py --wad path/to/freedoom1.wad --map E1M1 \
 
 **v2 adds:** things (enemies/pickups/exit), exit marker, far LOD flags, door + atlas tex bits in wall flags.
 
+**v3 adds:** relative floor heights, flat_floor/flat_ceil tile ids, elev sector flag, lift trigger bit on walls (`WALL_FLAG_LIFT`). Runtime still loads v2 fail-soft.
+
 ## Wall TIM atlas
 
 ```bash
@@ -27,10 +29,21 @@ python3 tools/cook_wad_textures.py --wad path/to/freedoom1.wad \
 Produces a 256×64 4bpp TIM (four 64×64 tiles, shared CLUT) + `wall_atlas.txt` tile map.
 Cooked TIM outputs are committed under `assets/tex/`; the FreeDoom IWAD is **not** vendored.
 
+## Flat TIM atlas
+
+```bash
+python3 tools/cook_wad_textures.py --wad path/to/freedoom1.wad --flats \
+  -o assets/tex/flats.tim
+# or host-gen (no IWAD):
+python3 tools/gen_flat_tim.py assets/tex/flats.tim
+```
+
+VRAM strip at (320,192); four 64×64 tiles for floor/ceil `POLY_GT4` (G4 fallback if `FLAT_NONE`).
+
 ## One-shot
 
 ```bash
 ./scripts/cook-freedoom-maps.sh /path/to/freedoom1.wad
 ```
 
-Cooks atlas + E1M1–E1M5 subsets into `assets/maps/` and `assets/disc/`.
+Cooks wall + flat atlases + E1M1–E1M5 subsets into `assets/maps/` and `assets/disc/`.

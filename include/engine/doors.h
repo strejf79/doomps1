@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Johannes Brorsson. All Rights Reserved.
- * Simple door / elevator movers.
+ * Door + elevator / platform movers (pool-budgeted).
  */
 #ifndef ENGINE_DOORS_H
 #define ENGINE_DOORS_H
@@ -25,9 +25,11 @@ typedef struct Door {
 typedef struct Elevator {
 	bool active;
 	i16 sector;
-	i16 floor_base;
-	i16 floor_high;
+	i16 floor_base; /* lowered resting Y (larger / less elevated) */
+	i16 floor_high; /* raised Y (more negative) */
 	i16 floor_cur;
+	i16 ceil_base;  /* optional ceiling follow (0 delta = floor-only) */
+	i16 ceil_delta; /* ceil_y - floor_y lock while moving */
 	i8  dir; /* 1 up (more negative Y), -1 down, 0 idle */
 	u16 wait;
 } Elevator;
@@ -44,6 +46,8 @@ typedef struct MoverWorld {
 void movers_init(MoverWorld *mw, World *world);
 void movers_try_use(MoverWorld *mw, World *world, const Player *player);
 void movers_tick(MoverWorld *mw, World *world);
+/* Snap player eye height to current sector floor (call after movers_tick). */
+void movers_ride_player(const World *world, Player *player);
 i16 movers_effective_portal(const MoverWorld *mw, u16 wall_index, i16 map_portal);
 
 #endif /* ENGINE_DOORS_H */

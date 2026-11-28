@@ -13,7 +13,7 @@ From-scratch **PlayStation 1** Doom-*style* engine by Johannes Brorsson.
 
 ## Current tip
 
-Plan milestones **M0–M6** are on `engine`. Active polish: **TIM sprite billboards** (monsters/items) + **weapon viewmodel** (bob) + **rocket projectile** (4th weapon) + FreeDoom wall atlas + E1M1–E1M5.
+Plan milestones **M0–M6** are on `engine`. Feel polish: **elevators/lifts** (player rides), **textured floor/ceil flats** (POLY_GT4 atlas, G4 fallback), **capped dyn lights** (≤4 muzzle/blast vertex tints), TIM sprites + rocket, FreeDoom wall atlas, E1M1–E1M5.
 
 ## Local PC (you + DuckStation)
 
@@ -25,11 +25,14 @@ git checkout engine && git pull
 ./scripts/setup-psn00bsdk.sh          # picks Windows or Linux zips
 source third_party/psn00bsdk/env.sh
 make doctor && make
+./scripts/verify-disc-layout.sh
 # DuckStation PAL → build/doomps1.cue
 ```
 
 Need `cmake` + `ninja` on PATH (`winget install Kitware.CMake Ninja-build.Ninja`).  
 Full handoff: **[docs/local-dev.md](docs/local-dev.md)**.
+
+**Tip:** Circle / use near a lift linedef (or stand on a tagged platform) to ride elevators; muzzle/rocket blasts add a short warm vertex tint — static sector bake stays primary. Floor/ceil TIMs live in `assets/tex/flats.tim` (re-cook with the IWAD script below).
 
 Optional re-cook (host IWAD, not vendored — FreeDoom is free/libre):
 
@@ -46,16 +49,16 @@ make
 include/engine/   public headers
 src/platform/     boot / VSync / disc
 src/render/       GPU OT + GTE world submit
-src/world/        sectors, portals, doors
+src/world/        sectors, portals, doors, elevators
 src/player/       tank + strafe movement
 src/entities/     monsters
 src/weapons/      hitscan + rocket projectile
 src/items/        pickups
 src/audio/        SPU ADPCM + music stub
-src/fx/           muzzle / blast particles
+src/fx/           muzzle / blast particles + dyn lights
 tools/            WAD cooker + TIM generators (host)
 assets/disc/      CD DATA payloads
-assets/maps/      cooked FreeDoom subsets
-assets/tex/       cooked 4bpp TIM atlases (walls/sprites/weapons)
+assets/maps/      cooked FreeDoom subsets (DPM1 v3)
+assets/tex/       cooked 4bpp TIM atlases (walls/flats/sprites/weapons)
 ```
 

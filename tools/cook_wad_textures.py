@@ -20,6 +20,7 @@ from pathlib import Path
 
 # Default FreeDoom Phase-1 wall set (variety without huge pages).
 DEFAULT_TEX = ("BRICK7", "BROWN1", "STARTAN2", "METAL1")
+DEFAULT_FLATS = ("FLOOR0_1", "FLOOR4_8", "CEIL1_1", "FLAT5_7")
 TILE = 64
 ATLAS_W = 256  # 4 tiles × 64
 ATLAS_H = 64
@@ -191,7 +192,17 @@ def rgb15(r: int, g: int, b: int) -> int:
     return (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10)
 
 
-def write_tim_4bpp(path: Path, palette, pixels_w, pixels_h, indexed_rows):
+def write_tim_4bpp(
+    path: Path,
+    palette,
+    pixels_w,
+    pixels_h,
+    indexed_rows,
+    vram_x: int = 320,
+    vram_y: int = 0,
+    clut_x: int = 0,
+    clut_y: int = 480,
+):
     """indexed_rows: list of h rows, each length w, values 0..15."""
     clut = [rgb15(*c) for c in palette]
     while len(clut) < 16:
@@ -205,16 +216,24 @@ def write_tim_4bpp(path: Path, palette, pixels_w, pixels_h, indexed_rows):
             pix_bytes.append(lo | (hi << 4))
     mode = 0x08  # 4bpp + CLUT
     clut_data = b"".join(struct.pack("<H", c) for c in clut)
-    # CLUT at (0,480) — same niche as wall64.tim
-    clut_body = struct.pack("<IHHHH", 12 + len(clut_data), 0, 480, 16, 1) + clut_data
-    # Pixel rect: VRAM x=320 (after framebuffer), w in 16-bit words = pixels/4 for 4bpp
+    clut_body = struct.pack(
+        "<IHHHH", 12 + len(clut_data), clut_x, clut_y, 16, 1
+    ) + clut_data
+    # Pixel rect: w in 16-bit words = pixels/4 for 4bpp
     pix_body = struct.pack(
-        "<IHHHH", 12 + len(pix_bytes), 320, 0, pixels_w // 4, pixels_h
+        "<IHHHH", 12 + len(pix_bytes), vram_x, vram_y, pixels_w // 4, pixels_h
     ) + pix_bytes
     tim = struct.pack("<II", 0x10, mode) + clut_body + pix_body
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(tim)
     return len(tim)
+
+
+def decode_flat(raw: bytes) -> list[list[tuple[int, int, int]]]:
+    """64×64 paletted flat → RGB via caller playpal mapping later."""
+    if len(raw) < TILE * TILE:
+        raise ValueError("flat too small")
+    return [[raw[y * TILE + x] for x in range(TILE)] for y in range(TILE)]
 
 
 def cook(wad_path: Path, names: list[str], out: Path) -> None:
@@ -262,6 +281,50 @@ def cook(wad_path: Path, names: list[str], out: Path) -> None:
     print(f"wrote {manifest}")
 
 
+def cook_flats(wad_path: Path, names: list[str], out: Path) -> None:
+    """Cook four 64×64 flats into a TIM atlas at VRAM (320,192)."""
+    data = wad_path.read_bytes()
+    lumps, _order = read_wad_lumps(data)
+    playpal = parse_playpal(lumps)
+
+    tiles_rgb = []
+    used = []
+    for name in names:
+        key = name.upper()
+        raw = lumps.get(key)
+        if not raw:
+            alt = next((k for k in lumps if k.startswith(key)), None)
+            if not alt:
+                raise SystemExit(f"flat {name} not in WAD")
+            key = alt
+            raw = lumps[key]
+        idx = decode_flat(raw)
+        rgb = [[playpal[idx[y][x]] for x in range(TILE)] for y in range(TILE)]
+        tiles_rgb.append(rgb)
+        used.append(key)
+
+    palette, indexed = quantize_shared(tiles_rgb, 16)
+    rows = []
+    for y in range(ATLAS_H):
+        row = []
+        for ti in range(4):
+            row.extend(indexed[ti][y])
+        rows.append(row)
+
+    nbytes = write_tim_4bpp(
+        out, palette, ATLAS_W, ATLAS_H, rows,
+        vram_x=320, vram_y=192, clut_x=32, clut_y=480,
+    )
+    manifest = out.with_suffix(".txt")
+    manifest.write_text(
+        "# flat atlas tile map (u0 = tile*64); VRAM (320,192)\n"
+        + "\n".join(f"{i}\t{n}" for i, n in enumerate(used))
+        + "\n"
+    )
+    print(f"wrote {out} ({nbytes} bytes) flats={used}")
+    print(f"wrote {manifest}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--wad", type=Path, required=True)
@@ -271,13 +334,27 @@ def main() -> int:
         default=list(DEFAULT_TEX),
         help="exactly 4 texture names (default: BRICK7 BROWN1 STARTAN2 METAL1)",
     )
-    ap.add_argument("-o", "--output", type=Path, default=Path("assets/tex/wall_atlas.tim"))
+    ap.add_argument(
+        "--flats",
+        nargs="*",
+        default=None,
+        help="cook floor/ceil flats instead of walls (default set if flag alone)",
+    )
+    ap.add_argument("-o", "--output", type=Path, default=None)
     args = ap.parse_args()
-    if len(args.textures) != 4:
-        raise SystemExit("need exactly 4 texture names for the 256×64 atlas")
     if not args.wad.is_file():
         raise SystemExit(f"missing IWAD: {args.wad}")
-    cook(args.wad, args.textures, args.output)
+    if args.flats is not None:
+        names = args.flats if args.flats else list(DEFAULT_FLATS)
+        if len(names) != 4:
+            raise SystemExit("need exactly 4 flat names")
+        out = args.output or Path("assets/tex/flats.tim")
+        cook_flats(args.wad, names, out)
+        return 0
+    if len(args.textures) != 4:
+        raise SystemExit("need exactly 4 texture names for the 256×64 atlas")
+    out = args.output or Path("assets/tex/wall_atlas.tim")
+    cook(args.wad, args.textures, out)
     return 0
 
 

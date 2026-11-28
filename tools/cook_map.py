@@ -14,7 +14,7 @@ from collections import deque
 from pathlib import Path
 
 MAGIC = 0x314D5044  # DPM1
-VERSION = 2
+VERSION = 3
 
 BUDGET_SECTORS = 24
 BUDGET_WALLS = 384
@@ -30,9 +30,40 @@ LOD_HOP = 3  # sectors at hop >= LOD_HOP get lod=1
 HDR_FMT = "<IHHHH hhhh hhh HH"  # magic ver sec wall thing | spawnxyz yaw sec | exitxyz sec | flags reserved
 # Actually: I H H H H  h h h h  h h h  H H
 HDR_FMT = "<IHHHH hhhh hhh HH".replace(" ", "")
-SEC_FMT = "<hhBBBBBBhhhhHH"  # lod in last of 4 pad bytes (was pad)
+# v3: + flat_floor, flat_ceil, elev, reserved
+SEC_FMT = "<hhBBBBBBhhhhHHBBBB"
 WALL_FMT = "<hhhhhBBBB"
 THING_FMT = "<HhhhHH"
+
+FLAT_NONE = 0xFF
+
+# Vanilla / FreeDoom lift & platform linedef specials (tag → sector).
+LIFT_SPECIALS = {
+    10, 21, 62, 88, 120, 121, 122, 123,
+    18, 20, 22, 95, 47, 53, 54, 87, 89,
+    5, 19, 36, 37, 38, 56, 70, 71, 98, 101,
+}
+
+# Flat name → atlas tile (tools/gen_flat_tim.py / cook flats).
+FLAT_TEX = {
+    "FLOOR0_1": 0,
+    "FLOOR0_3": 0,
+    "FLOOR0_6": 0,
+    "FLAT5_4": 0,
+    "FLOOR4_8": 1,
+    "FLOOR5_1": 1,
+    "FLOOR5_2": 1,
+    "FLAT5_5": 1,
+    "CEIL1_1": 2,
+    "CEIL1_2": 2,
+    "CEIL3_5": 2,
+    "FLAT20": 2,
+    "FLAT5_7": 3,
+    "FLAT5_8": 3,
+    "NUKAGE1": 3,
+    "LAVA1": 3,
+    "GATE1": 3,
+}
 
 THING_PLAYER = 1
 THING_EXIT = 999
@@ -79,10 +110,24 @@ ATLAS_TEX = {
 WALL_FLAG_DOOR = 0x01
 # bits 1-2 = atlas tile 0..3
 WALL_TEX_SHIFT = 1
+WALL_FLAG_LIFT = 0x08
 
 
 def shade(rgb, brightness: int):
     return tuple(min(255, (c * brightness) // 255) for c in rgb)
+
+
+def flat_tile_for_name(name: str) -> int:
+    if not name:
+        return FLAT_NONE
+    key = name.upper().rstrip("\0")
+    if key in FLAT_TEX:
+        return FLAT_TEX[key]
+    for prefix, tile in FLAT_TEX.items():
+        if key.startswith(prefix):
+            return tile
+    # Stable 0..3 from name; still textured (host atlas always has 4 tiles).
+    return sum(ord(c) for c in key) & 3
 
 
 def write_mapbin(path: Path, sectors, walls, things, spawn, exit_info, flags=0) -> bytes:
@@ -122,6 +167,10 @@ def write_mapbin(path: Path, sectors, walls, things, spawn, exit_info, flags=0) 
             s["max_z"],
             s["wall_begin"],
             s["wall_count"],
+            s.get("flat_floor", FLAT_NONE),
+            s.get("flat_ceil", FLAT_NONE),
+            s.get("elev", 0),
+            0,
         )
     for w in walls:
         buf += struct.pack(
@@ -257,10 +306,22 @@ def parse_map(order, by_index, marker_idx: int):
     raw = by_index[indices["SECTORS"]]
     for i in range(0, len(raw), 26):
         floor_h, ceil_h = struct.unpack_from("<hh", raw, i)
+        floor_flat = raw[i + 4 : i + 12].split(b"\0", 1)[0].decode("ascii", "replace").upper()
+        ceil_flat = raw[i + 12 : i + 20].split(b"\0", 1)[0].decode("ascii", "replace").upper()
         light = struct.unpack_from("<h", raw, i + 16)[0]
         special = struct.unpack_from("<h", raw, i + 18)[0]
         tag = struct.unpack_from("<h", raw, i + 20)[0]
-        sectors.append({"floor": floor_h, "ceil": ceil_h, "light": light, "special": special, "tag": tag})
+        sectors.append(
+            {
+                "floor": floor_h,
+                "ceil": ceil_h,
+                "floor_flat": floor_flat,
+                "ceil_flat": ceil_flat,
+                "light": light,
+                "special": special,
+                "tag": tag,
+            }
+        )
 
     lines = []
     raw = by_index[indices["LINEDEFS"]]
@@ -385,6 +446,10 @@ def cook_wad_subset(wad_path: Path, mapname: str, scale: int, max_sectors: int):
 
     sec_lines = {i: [] for i in range(len(doom_secs))}
     exit_candidates = []
+    lift_tags: set[int] = set()
+    for v0, v1, flags, special, tag, rside, lside in lines:
+        if special in LIFT_SPECIALS and tag:
+            lift_tags.add(tag)
     for v0, v1, flags, special, tag, rside, lside in lines:
         if rside < 0 or rside >= len(sides):
             continue
@@ -394,10 +459,11 @@ def cook_wad_subset(wad_path: Path, mapname: str, scale: int, max_sectors: int):
         x1, z1 = verts[v1]
         two_sided = ls >= 0 and ls != rs
         door_flag = WALL_FLAG_DOOR if (flags & 0x20) or special in (1, 26, 27, 28, 31, 32, 33, 34) else 0
+        lift_flag = WALL_FLAG_LIFT if special in LIFT_SPECIALS else 0
         tex_r = pick_wall_tex(sides[rside], two_sided)
         tex_l = pick_wall_tex(sides[lside] if 0 <= lside < len(sides) else None, two_sided)
-        flag_r = door_flag | ((tex_r & 3) << WALL_TEX_SHIFT)
-        flag_l = door_flag | ((tex_l & 3) << WALL_TEX_SHIFT)
+        flag_r = door_flag | lift_flag | ((tex_r & 3) << WALL_TEX_SHIFT)
+        flag_l = door_flag | lift_flag | ((tex_l & 3) << WALL_TEX_SHIFT)
         sec_lines[rs].append((x0, z0, x1, z1, ls if ls != rs else -1, flag_r, special))
         if ls >= 0 and ls != rs:
             sec_lines[ls].append((x1, z1, x0, z0, rs, flag_l, special))
@@ -490,17 +556,27 @@ def cook_wad_subset(wad_path: Path, mapname: str, scale: int, max_sectors: int):
             bri = max(32, min(255, int(ds["light"])))
             rgb = palette[remap[old] % len(palette)]
             light = shade(rgb, bri)
-            ceil_y = -max(40, min(200, S(ds["ceil"] - ds["floor"]) or 120))
+            # Relative floors (Y-down): higher Doom floor → more negative floor_y.
+            base_floor = doom_secs[start_sec]["floor"]
+            floor_y = -S(ds["floor"] - base_floor)
+            # Keep gap ≥ eye height (80) + headroom so the camera stays in-room.
+            gap = S(ds["ceil"] - ds["floor"]) or 120
+            gap = max(120, min(220, gap))
+            ceil_y = floor_y - gap
             h = hop.get(old, 0)
             lod = 1 if h >= lod_hop or (max_hop >= 2 and h == max_hop and h >= 2) else 0
+            elev = 1 if (ds.get("tag") in lift_tags and ds.get("tag")) else 0
             out_secs.append(
                 {
-                    "floor_y": 0,
+                    "floor_y": floor_y,
                     "ceil_y": ceil_y,
                     "color_id": (remap[old] % 250) + 1,
                     "brightness": bri,
                     "light": light,
                     "lod": lod,
+                    "flat_floor": flat_tile_for_name(ds.get("floor_flat", "")),
+                    "flat_ceil": flat_tile_for_name(ds.get("ceil_flat", "")),
+                    "elev": elev,
                     "min_x": S(minx),
                     "max_x": S(maxx),
                     "min_z": S(minz),
@@ -517,6 +593,29 @@ def cook_wad_subset(wad_path: Path, mapname: str, scale: int, max_sectors: int):
         print(f"lod: tightening hop→{lod_hop - 1} after: {lod_err}")
     else:
         raise SystemExit(f"LOD BUDGET FAIL: {lod_err}")
+
+    # Lift walls → mark portal / lower-neighbor sectors as elevator platforms.
+    for w in out_walls:
+        if not (w.get("flags", 0) & WALL_FLAG_LIFT):
+            continue
+        dest = w.get("portal_to", -1)
+        if dest >= 0:
+            out_secs[dest]["elev"] = 1
+    # Height-delta platforms (raised/lowered vs any portal neighbor).
+    for si, s in enumerate(out_secs):
+        for wi in range(s["wall_begin"], s["wall_begin"] + s["wall_count"]):
+            dest = out_walls[wi].get("portal_to", -1)
+            if dest < 0:
+                continue
+            if out_secs[dest]["floor_y"] != s["floor_y"]:
+                # The lower of the pair is the rideable lift pad in Doom-ish maps.
+                if s["floor_y"] > out_secs[dest]["floor_y"]:
+                    s["elev"] = 1
+                else:
+                    out_secs[dest]["elev"] = 1
+    elev_n = sum(1 for s in out_secs if s.get("elev"))
+    lift_w = sum(1 for w in out_walls if w.get("flags", 0) & WALL_FLAG_LIFT)
+    print(f"movers cook: {elev_n} elev sectors, {lift_w} lift linedefs, {len(lift_tags)} doom tags")
 
     def find_sector_scaled(sx, sz):
         for si, s in enumerate(out_secs):

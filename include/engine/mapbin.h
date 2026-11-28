@@ -10,7 +10,7 @@
 #include "engine/player.h"
 
 #define MAPBIN_MAGIC   0x314D5044u /* 'DPM1' LE */
-#define MAPBIN_VERSION 2u
+#define MAPBIN_VERSION 3u
 
 /* Thing types in cooked maps (Doom-compatible where noted). */
 #define THING_PLAYER   1
@@ -47,16 +47,20 @@ typedef struct MapBinSector {
 	i16 floor_y, ceil_y;
 	u8  color_id, brightness;
 	u8  light_r, light_g, light_b;
-	u8  lod; /* 0 = full, 1 = far LOD (flat only) */
+	u8  lod; /* 0 = full, 1 = far LOD (walls skipped; flats OK) */
 	i16 min_x, max_x, min_z, max_z;
 	u16 wall_begin, wall_count;
+	u8  flat_floor; /* 0..3 atlas tile, 0xFF = solid G4 */
+	u8  flat_ceil;
+	u8  elev; /* 1 = lift / platform sector */
+	u8  reserved;
 } MapBinSector;
 
 typedef struct MapBinWall {
 	i16 x0, z0, x1, z1;
 	i16 portal_to;
 	u8  ar, ag, ab;
-	u8  flags; /* bit0 = door; bits1-2 = atlas tex 0..3 */
+	u8  flags; /* bit0 door; bits1-2 wall tex; bit3 lift trigger */
 } MapBinWall;
 
 typedef struct MapBinThing {
