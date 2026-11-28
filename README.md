@@ -13,7 +13,7 @@ From-scratch **PlayStation 1** Doom-*style* engine by Johannes Brorsson.
 
 ## Current tip
 
-Plan milestones **M0–M6** are on `engine`. Active polish: **FreeDoom wall TIM atlas** + **E1M1–E1M5** disc slots (Select cycles maps) + cooker far-LOD soft caps.
+Plan milestones **M0–M6** are on `engine`. Active polish: **TIM sprite billboards** (monsters/items) + **weapon viewmodel** (bob) + **rocket projectile** (4th weapon) + FreeDoom wall atlas + E1M1–E1M5.
 
 ## Local PC (you + DuckStation)
 
@@ -49,11 +49,13 @@ src/render/       GPU OT + GTE world submit
 src/world/        sectors, portals, doors
 src/player/       tank + strafe movement
 src/entities/     monsters
-src/weapons/      hitscan weapons
+src/weapons/      hitscan + rocket projectile
 src/items/        pickups
 src/audio/        SPU ADPCM + music stub
-src/fx/           muzzle particles
-tools/            WAD → .map.bin cooker (host)
+src/fx/           muzzle / blast particles
+tools/            WAD cooker + TIM generators (host)
 assets/disc/      CD DATA payloads
 assets/maps/      cooked FreeDoom subsets
+assets/tex/       cooked 4bpp TIM atlases (walls/sprites/weapons)
 ```
+

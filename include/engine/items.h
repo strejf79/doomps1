@@ -15,7 +15,8 @@ typedef enum ItemKind {
 	ITEM_HEALTH = 0,
 	ITEM_AMMO,
 	ITEM_SHOTGUN,
-	ITEM_CHAINGUN
+	ITEM_CHAINGUN,
+	ITEM_ROCKET
 } ItemKind;
 
 typedef struct Item {

@@ -39,7 +39,7 @@ Artifacts under `build/`:
 3. File → Boot CD Image → `build/doomps1.cue`.
 4. Enable TTY if you want the boot `printf`.
 
-**Expected:** FreeDoom wall TIM atlas (POLY_GT4) + E1M1–E1M5 disc slots + SPU stub. Prefer **PAL**.
+**Expected:** TIM sprite billboards + weapon viewmodel + rocket (4th weapon) + FreeDoom wall atlas + E1M1–E1M5. Prefer **PAL**.
 
 | Input | Action |
 |-------|--------|

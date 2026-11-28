@@ -1,0 +1,9 @@
+# sprite atlas: u0 = slot*32, each 32×64
+0	zombie
+1	imp
+2	corpse
+3	health
+4	ammo
+5	shotgun
+6	chaingun
+7	rocket

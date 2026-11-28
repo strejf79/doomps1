@@ -16,6 +16,7 @@
 #include "engine/render.h"
 #include "engine/time.h"
 #include "engine/types.h"
+#include "engine/weapons.h"
 
 #include <stdio.h>
 
@@ -71,7 +72,8 @@ static void start_map(
 	EntityWorld *entities,
 	ItemWorld *items,
 	MoverWorld *movers,
-	FxWorld *fx)
+	FxWorld *fx,
+	ProjectileWorld *projectiles)
 {
 	if (load_map_slot(slot, map) != 0) {
 		for (;;) {
@@ -84,11 +86,17 @@ static void start_map(
 	items_init_from_map(items, map);
 	movers_init(movers, &map->world);
 	fx_init(fx);
+	projectiles_init(projectiles);
 	disc_prefetch(g_map_paths[(slot + 1) % MAP_SLOT_COUNT], 1);
 	disc_prefetch("\\DATA\\SFX.BIN;1", 2);
 }
 
-static void fire_weapon(EntityWorld *ew, const World *w, Player *p, FxWorld *fx)
+static void fire_weapon(
+	EntityWorld *ew,
+	ProjectileWorld *pw,
+	const World *w,
+	Player *p,
+	FxWorld *fx)
 {
 	i16 hit = 0;
 	SfxId sfx = SFX_PISTOL;
@@ -100,6 +108,10 @@ static void fire_weapon(EntityWorld *ew, const World *w, Player *p, FxWorld *fx)
 	case WPN_CHAINGUN:
 		hit = weapon_chaingun(ew, w, p);
 		sfx = SFX_CHAINGUN;
+		break;
+	case WPN_ROCKET:
+		hit = weapon_rocket(pw, ew, w, p);
+		sfx = SFX_SHOTGUN;
 		break;
 	default:
 		hit = weapon_hitscan(ew, w, p);
@@ -120,12 +132,13 @@ int main(int argc, const char **argv)
 	ItemWorld items;
 	MoverWorld movers;
 	FxWorld fx;
+	ProjectileWorld projectiles;
 	u16 map_slot = 0;
 	u16 exit_hold = 0;
 	(void)argc;
 	(void)argv;
 
-	printf("doomps1 FreeDoom atlas+maps PAL %dx%d\n", SCREEN_W, SCREEN_H);
+	printf("doomps1 sprites+rocket PAL %dx%d\n", SCREEN_W, SCREEN_H);
 
 	plat_init();
 	disc_init();
@@ -134,7 +147,7 @@ int main(int argc, const char **argv)
 	audio_init();
 	time_init();
 
-	start_map(map_slot, &map, &player, &entities, &items, &movers, &fx);
+	start_map(map_slot, &map, &player, &entities, &items, &movers, &fx, &projectiles);
 
 	for (;;) {
 		PadState pad;
@@ -151,10 +164,11 @@ int main(int argc, const char **argv)
 					movers_try_use(&movers, &map.world, &player);
 				}
 				if (pad.fire_pressed || (pad.fire && player.weapon == WPN_CHAINGUN)) {
-					fire_weapon(&entities, &map.world, &player, &fx);
+					fire_weapon(&entities, &projectiles, &map.world, &player, &fx);
 				}
 				items_tick(&items, &player);
 				entities_tick(&entities, &map.world, &player, true);
+				projectiles_tick(&projectiles, &entities, &map.world, &player, &fx);
 				movers_tick(&movers, &map.world);
 				map_check_exit(&map, &player);
 			}
@@ -176,13 +190,15 @@ int main(int argc, const char **argv)
 			map_slot = (u16)((map_slot + 1) % MAP_SLOT_COUNT);
 			exit_hold = 0;
 			printf("advance → %s\n", g_map_names[map_slot]);
-			start_map(map_slot, &map, &player, &entities, &items, &movers, &fx);
+			start_map(map_slot, &map, &player, &entities, &items, &movers, &fx, &projectiles);
 		}
 
 		r_begin_frame();
 		r_draw_world(&map.world, &player);
 		r_draw_monsters(&map.world, &player, &entities);
-		r_draw_items(&map.world, &items);
+		r_draw_items(&map.world, &player, &items);
+		r_draw_projectiles(&map.world, &player, &projectiles);
+		r_draw_viewmodel(&player);
 		r_draw_flash(&player);
 		fx_draw(&fx);
 		r_draw_hud(&player, map.exited, g_map_names[map_slot]);

@@ -13,6 +13,7 @@ typedef enum WeaponId {
 	WPN_PISTOL = 0,
 	WPN_SHOTGUN,
 	WPN_CHAINGUN,
+	WPN_ROCKET,
 	WPN_COUNT
 } WeaponId;
 
@@ -26,6 +27,10 @@ typedef struct Player {
 	WeaponId weapon;
 	u8  has_weapon[WPN_COUNT];
 	u16 fire_cooldown;
+	u16 bob_phase; /* viewmodel bob */
+	i16 bob_x;
+	i16 bob_y;
+	u8  moving;
 } Player;
 
 void player_init(Player *p, const World *w);
