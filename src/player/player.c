@@ -14,6 +14,8 @@
 
 static u16 s_foot_cd;
 
+static i32 iabs32(i32 v) { return v < 0 ? -v : v; }
+
 void player_init(Player *p, const World *w)
 {
 	(void)w;
@@ -29,7 +31,12 @@ void player_init(Player *p, const World *w)
 	p->has_weapon[WPN_PISTOL] = 1;
 	p->has_weapon[WPN_SHOTGUN] = 0;
 	p->has_weapon[WPN_CHAINGUN] = 0;
+	p->has_weapon[WPN_ROCKET] = 0;
 	p->fire_cooldown = 0;
+	p->bob_phase = 0;
+	p->bob_x = 0;
+	p->bob_y = 0;
+	p->moving = 0;
 	s_foot_cd = 0;
 }
 
@@ -75,6 +82,7 @@ void player_tick(Player *p, const World *w, const PadState *pad)
 	}
 
 	moving = (dx != 0 || dz != 0);
+	p->moving = moving ? 1 : 0;
 	wx = p->x >> 12;
 	wz = p->z >> 12;
 	world_move_cylinder(w, &p->sector, &wx, &wz, dx, dz, PLAYER_RADIUS);
@@ -83,8 +91,17 @@ void player_tick(Player *p, const World *w, const PadState *pad)
 	if (p->sector >= 0) {
 		p->y = (w->sectors[p->sector].floor_y - EYE_HEIGHT) << 12;
 	}
-	if (moving && s_foot_cd == 0) {
-		audio_play_sfx(SFX_FOOTSTEP);
-		s_foot_cd = FOOTSTEP_TICKS;
+	if (moving) {
+		p->bob_phase = (u16)((p->bob_phase + 180) & 4095);
+		p->bob_x = (i16)(isin((i16)p->bob_phase) >> 9);
+		p->bob_y = (i16)(iabs32(icos((i16)p->bob_phase)) >> 10);
+		if (s_foot_cd == 0) {
+			audio_play_sfx(SFX_FOOTSTEP);
+			s_foot_cd = FOOTSTEP_TICKS;
+		}
+	} else {
+		if (p->bob_x > 0) p->bob_x--;
+		else if (p->bob_x < 0) p->bob_x++;
+		if (p->bob_y > 0) p->bob_y--;
 	}
 }

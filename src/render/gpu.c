@@ -3,6 +3,7 @@
  * Double-buffered OT + GTE hybrid 2.5D with colored static Gouraud lighting.
  *
  * Floors/ceilings: POLY_G4. Walls: POLY_GT4 + FreeDoom 4bpp TIM atlas.
+ * Actors/items/projectiles: POLY_FT4 billboards. Viewmodel: screen POLY_FT4.
  */
 #include "engine/render.h"
 
@@ -12,11 +13,13 @@
 #include <psxgte.h>
 #include <inline_c.h>
 
-/* entities.h pulled via render.h */
+/* entities.h / weapons.h pulled via render.h */
 
 #define OT_LEN       256
 #define PRIM_BUF_LEN 32768
 #define WALL_TILE_PX 64
+#define SPR_SLOT_W   32
+#define WPN_SLOT_W   64
 
 typedef struct RenderBuffer {
 	DISPENV disp;
@@ -35,26 +38,47 @@ static RenderCtx g_ctx;
 static u16 g_wall_tpage;
 static u16 g_wall_clut;
 static bool g_wall_tex_ok;
+static u16 g_spr_tpage;
+static u16 g_spr_clut;
+static bool g_spr_tex_ok;
+static u16 g_wpn_tpage;
+static u16 g_wpn_clut;
+static bool g_wpn_tex_ok;
 
 /* FreeDoom 4×64 atlas (incbin). Procedural wall64.tim kept for host tooling. */
 extern const u32 tex_wall_atlas[];
+extern const u32 tex_sprites[];
+extern const u32 tex_weapons[];
 
-static void r_load_wall_texture(void)
+static void r_load_tim(
+	const u32 *blob,
+	u16 *tpage,
+	u16 *clut,
+	bool *ok,
+	const char *tag
+)
 {
 	TIM_IMAGE tim;
 
-	GetTimInfo(tex_wall_atlas, &tim);
+	GetTimInfo(blob, &tim);
 	if (tim.mode & 0x8) {
 		LoadImage(tim.crect, tim.caddr);
 	}
 	LoadImage(tim.prect, tim.paddr);
 	DrawSync(0);
-	g_wall_tpage = getTPage((int)(tim.mode & 0x3), 0, tim.prect->x, tim.prect->y);
-	g_wall_clut = getClut(tim.crect->x, tim.crect->y);
-	g_wall_tex_ok = true;
-	printf("tex: wall_atlas tpage=%u clut=%u mode=%u w=%d h=%d\n",
-		g_wall_tpage, g_wall_clut, (unsigned)tim.mode,
+	*tpage = getTPage((int)(tim.mode & 0x3), 0, tim.prect->x, tim.prect->y);
+	*clut = getClut(tim.crect->x, tim.crect->y);
+	*ok = true;
+	printf("tex: %s tpage=%u clut=%u mode=%u w=%d h=%d\n",
+		tag, *tpage, *clut, (unsigned)tim.mode,
 		tim.prect->w, tim.prect->h);
+}
+
+static void r_load_textures(void)
+{
+	r_load_tim(tex_wall_atlas, &g_wall_tpage, &g_wall_clut, &g_wall_tex_ok, "wall_atlas");
+	r_load_tim(tex_sprites, &g_spr_tpage, &g_spr_clut, &g_spr_tex_ok, "sprites");
+	r_load_tim(tex_weapons, &g_wpn_tpage, &g_wpn_clut, &g_wpn_tex_ok, "weapons");
 }
 
 void r_init(void)
@@ -82,7 +106,7 @@ void r_init(void)
 	gte_SetGeomOffset(SCREEN_W / 2, SCREEN_H / 2);
 	gte_SetGeomScreen(SCREEN_W / 2);
 
-	r_load_wall_texture();
+	r_load_textures();
 
 	FntLoad(960, 0);
 	FntOpen(8, 8, 304, 72, 0, 160);
@@ -244,13 +268,75 @@ static int submit_gtquad(
 	setRGB1(poly, c1.r, c1.g, c1.b);
 	setRGB2(poly, c2.r, c2.g, c2.b);
 	setRGB3(poly, c3.r, c3.g, c3.b);
-	setUVWH(poly, 0, 0, 64, 64);
-	(void)u0; (void)v0t; (void)u1; (void)v1t; (void)u2; (void)v2t; (void)u3; (void)v3t;
+	setUV4(poly, u0, v0t, u1, v1t, u2, v2t, u3, v3t);
 	poly->tpage = g_wall_tpage;
 	poly->clut = g_wall_clut;
 
 	addPrim(&g_ctx.buf[g_ctx.active].ot[p >> 2], poly);
 	g_ctx.next += sizeof(POLY_GT4);
+	assert(g_ctx.next <= &g_ctx.buf[g_ctx.active].prims[PRIM_BUF_LEN]);
+	return 1;
+}
+
+/* Camera-facing textured billboard (POLY_FT4). */
+static int submit_billboard_ft4(
+	const Player *player,
+	i32 mx, i32 mz,
+	i16 y_bot, i16 y_top,
+	i16 half,
+	Rgb8 tint,
+	u8 u0, u8 v0, u8 u1, u8 v1,
+	u16 tpage, u16 clut
+)
+{
+	SVECTOR v[4];
+	POLY_FT4 *poly;
+	int p;
+	i16 rx, rz;
+
+	rx = (i16)((icos(player->yaw) * half) >> 12);
+	rz = (i16)((isin(player->yaw) * half) >> 12);
+
+	setVector(&v[0], (i16)(mx - rx), y_bot, (i16)(mz - rz));
+	setVector(&v[1], (i16)(mx + rx), y_bot, (i16)(mz + rz));
+	setVector(&v[2], (i16)(mx - rx), y_top, (i16)(mz - rz));
+	setVector(&v[3], (i16)(mx + rx), y_top, (i16)(mz + rz));
+
+	gte_ldv3(&v[0], &v[1], &v[2]);
+	gte_rtpt();
+	gte_avsz3();
+	gte_stotz(&p);
+	if ((p >> 2) <= 0 || (p >> 2) >= OT_LEN) {
+		return 0;
+	}
+
+	poly = (POLY_FT4 *)g_ctx.next;
+	setPolyFT4(poly);
+	gte_stsxy0(&poly->x0);
+	gte_stsxy1(&poly->x1);
+	gte_stsxy2(&poly->x2);
+
+	gte_ldv0(&v[3]);
+	gte_rtps();
+	gte_stsxy(&poly->x3);
+
+	if (xy4_offscreen(poly->x0, poly->y0, poly->x1, poly->y1, poly->x2, poly->y2, poly->x3, poly->y3)) {
+		return 0;
+	}
+
+	gte_avsz4();
+	gte_stotz(&p);
+	if ((p >> 2) <= 0 || (p >> 2) >= OT_LEN) {
+		return 0;
+	}
+
+	setRGB0(poly, tint.r, tint.g, tint.b);
+	setUV4(poly, u0, v1, u1, v1, u0, v0, u1, v0);
+	poly->tpage = tpage;
+	poly->clut = clut;
+
+	addPrim(&g_ctx.buf[g_ctx.active].ot[p >> 2], poly);
+	g_ctx.next += sizeof(POLY_FT4);
 	assert(g_ctx.next <= &g_ctx.buf[g_ctx.active].prims[PRIM_BUF_LEN]);
 	return 1;
 }
@@ -378,16 +464,16 @@ void r_draw_world(const World *w, const Player *player)
 void r_draw_monsters(const World *w, const Player *player, const EntityWorld *ew)
 {
 	u16 i;
-	(void)player;
 
 	for (i = 0; i < MAX_MONSTERS; i++) {
 		const Monster *m = &ew->monsters[i];
-		SVECTOR v[4];
-		Rgb8 c0, c1, c2, c3;
+		Rgb8 tint = { 128, 128, 128 };
 		i16 floor_y;
 		i32 mx, mz;
 		i16 half = 18;
 		i16 tall = 56;
+		u8 slot = 0;
+		u8 u0, u1;
 
 		if (!m->active) {
 			continue;
@@ -404,37 +490,46 @@ void r_draw_monsters(const World *w, const Player *player, const EntityWorld *ew
 		floor_y = 0;
 		if (m->sector >= 0 && (u16)m->sector < w->sector_count) {
 			floor_y = w->sectors[m->sector].floor_y;
-			{
-				Rgb8 light = w->sectors[m->sector].light;
-				Rgb8 albedo = { 220, 60, 60 };
-				if (m->state == MON_DEAD) {
-					albedo.r = 80; albedo.g = 40; albedo.b = 40;
-					tall = 16;
-				} else if (m->state == MON_PAIN) {
-					albedo.r = 255; albedo.g = 220; albedo.b = 220;
-				} else if (m->state == MON_ATTACK) {
-					albedo.r = 255; albedo.g = 120; albedo.b = 40;
-				}
-				c0 = world_shade(albedo, light);
-				c1 = c0;
-				c2 = c0;
-				c3 = c0;
-			}
-		} else {
-			c0.r = 200; c0.g = 40; c0.b = 40;
-			c1 = c0;
-			c2 = c0;
-			c3 = c0;
+			tint = world_shade((Rgb8){ 180, 180, 180 }, w->sectors[m->sector].light);
 		}
 
-		/* Axis-aligned billboard quad in X (cheap sprite stand-in). */
-		setVector(&v[0], (i16)(mx - half), floor_y, (i16)mz);
-		setVector(&v[1], (i16)(mx + half), floor_y, (i16)mz);
-		setVector(&v[2], (i16)(mx - half), (i16)(floor_y - tall), (i16)mz);
-		setVector(&v[3], (i16)(mx + half), (i16)(floor_y - tall), (i16)mz);
+		if (m->state == MON_DEAD) {
+			slot = 2; /* corpse */
+			tall = 20;
+			half = 20;
+			tint.r = (u8)(tint.r * 2 / 3);
+			tint.g = (u8)(tint.g * 2 / 3);
+			tint.b = (u8)(tint.b * 2 / 3);
+		} else {
+			slot = (m->class_id == 1) ? 1 : 0; /* imp / zombie */
+			if (m->state == MON_PAIN) {
+				tint.r = 255;
+				tint.g = 220;
+				tint.b = 220;
+			} else if (m->state == MON_ATTACK) {
+				tint.r = 255;
+				tint.g = 160;
+				tint.b = 120;
+			}
+		}
 
-		if (!submit_gquad(&v[0], &v[1], &v[2], &v[3], c0, c1, c2, c3, 1)) {
-			submit_gquad(&v[1], &v[0], &v[3], &v[2], c1, c0, c3, c2, 1);
+		u0 = (u8)(slot * SPR_SLOT_W);
+		u1 = (u8)(u0 + SPR_SLOT_W - 1);
+
+		if (g_spr_tex_ok) {
+			submit_billboard_ft4(
+				player, mx, mz, floor_y, (i16)(floor_y - tall), half,
+				tint, u0, 0, u1, 63, g_spr_tpage, g_spr_clut
+			);
+		} else {
+			SVECTOR v[4];
+			setVector(&v[0], (i16)(mx - half), floor_y, (i16)mz);
+			setVector(&v[1], (i16)(mx + half), floor_y, (i16)mz);
+			setVector(&v[2], (i16)(mx - half), (i16)(floor_y - tall), (i16)mz);
+			setVector(&v[3], (i16)(mx + half), (i16)(floor_y - tall), (i16)mz);
+			if (!submit_gquad(&v[0], &v[1], &v[2], &v[3], tint, tint, tint, tint, 1)) {
+				submit_gquad(&v[1], &v[0], &v[3], &v[2], tint, tint, tint, tint, 1);
+			}
 		}
 	}
 }
@@ -471,19 +566,30 @@ void r_draw_particle_tile(i16 x, i16 y, i16 w, i16 h, u8 r, u8 g, u8 b)
 	assert(g_ctx.next <= &g_ctx.buf[g_ctx.active].prims[PRIM_BUF_LEN]);
 }
 
-void r_draw_items(const World *w, const ItemWorld *items)
+void r_draw_items(const World *w, const Player *player, const ItemWorld *items)
 {
 	u16 i;
-	(void)w;
+
 	for (i = 0; i < items->count; i++) {
 		const Item *it = &items->items[i];
-		SVECTOR v[4];
-		Rgb8 c = { 80, 220, 80 };
+		Rgb8 c = { 160, 160, 160 };
 		i16 x, z, y0;
-		if (!it->active) continue;
-		if (it->kind == ITEM_AMMO) { c.r = 220; c.g = 200; c.b = 40; }
-		else if (it->kind == ITEM_SHOTGUN) { c.r = 40; c.g = 120; c.b = 255; }
-		else if (it->kind == ITEM_CHAINGUN) { c.r = 255; c.g = 120; c.b = 40; }
+		u8 slot = 3;
+		u8 u0, u1;
+		i16 half = 10;
+		i16 tall = 20;
+
+		if (!it->active) {
+			continue;
+		}
+		switch (it->kind) {
+		case ITEM_HEALTH: slot = 3; break;
+		case ITEM_AMMO: slot = 4; break;
+		case ITEM_SHOTGUN: slot = 5; break;
+		case ITEM_CHAINGUN: slot = 6; break;
+		case ITEM_ROCKET: slot = 7; c.r = 120; c.g = 200; c.b = 120; break;
+		default: slot = 3; break;
+		}
 		x = it->x;
 		z = it->z;
 		y0 = 0;
@@ -491,14 +597,101 @@ void r_draw_items(const World *w, const ItemWorld *items)
 			y0 = w->sectors[it->sector].floor_y;
 			c = world_shade(c, w->sectors[it->sector].light);
 		}
-		setVector(&v[0], (i16)(x - 8), y0, z);
-		setVector(&v[1], (i16)(x + 8), y0, z);
-		setVector(&v[2], (i16)(x - 8), (i16)(y0 - 16), z);
-		setVector(&v[3], (i16)(x + 8), (i16)(y0 - 16), z);
-		if (!submit_gquad(&v[0], &v[1], &v[2], &v[3], c, c, c, c, 1)) {
-			submit_gquad(&v[1], &v[0], &v[3], &v[2], c, c, c, c, 1);
+
+		u0 = (u8)(slot * SPR_SLOT_W);
+		u1 = (u8)(u0 + SPR_SLOT_W - 1);
+
+		if (g_spr_tex_ok) {
+			submit_billboard_ft4(
+				player, x, z, y0, (i16)(y0 - tall), half,
+				c, u0, 0, u1, 63, g_spr_tpage, g_spr_clut
+			);
+		} else {
+			SVECTOR v[4];
+			setVector(&v[0], (i16)(x - half), y0, z);
+			setVector(&v[1], (i16)(x + half), y0, z);
+			setVector(&v[2], (i16)(x - half), (i16)(y0 - tall), z);
+			setVector(&v[3], (i16)(x + half), (i16)(y0 - tall), z);
+			if (!submit_gquad(&v[0], &v[1], &v[2], &v[3], c, c, c, c, 1)) {
+				submit_gquad(&v[1], &v[0], &v[3], &v[2], c, c, c, c, 1);
+			}
 		}
 	}
+}
+
+void r_draw_projectiles(const World *w, const Player *player, const ProjectileWorld *pw)
+{
+	u16 i;
+	u8 u0 = (u8)(7 * SPR_SLOT_W);
+	u8 u1 = (u8)(u0 + SPR_SLOT_W - 1);
+
+	for (i = 0; i < MAX_PROJECTILES; i++) {
+		const Projectile *p = &pw->shots[i];
+		Rgb8 tint = { 200, 200, 160 };
+		i16 floor_y = 0;
+		i32 mx, mz;
+
+		if (!p->active) {
+			continue;
+		}
+		mx = p->x >> 12;
+		mz = p->z >> 12;
+		if (p->sector >= 0 && (u16)p->sector < w->sector_count) {
+			floor_y = (i16)(w->sectors[p->sector].floor_y - 40);
+			tint = world_shade(tint, w->sectors[p->sector].light);
+		} else {
+			floor_y = -40;
+		}
+
+		if (g_spr_tex_ok) {
+			submit_billboard_ft4(
+				player, mx, mz,
+				(i16)(floor_y + 8), (i16)(floor_y - 16), 8,
+				tint, u0, 16, u1, 63, g_spr_tpage, g_spr_clut
+			);
+		}
+	}
+}
+
+void r_draw_viewmodel(const Player *player)
+{
+	POLY_FT4 *poly;
+	i16 x0, y0, x1, y1;
+	u8 slot;
+	u8 u0, u1;
+	u8 bright = 128;
+
+	if (!g_wpn_tex_ok || player->health <= 0) {
+		return;
+	}
+
+	slot = (u8)player->weapon;
+	if (slot >= WPN_COUNT) {
+		slot = 0;
+	}
+	u0 = (u8)(slot * WPN_SLOT_W);
+	u1 = (u8)(u0 + WPN_SLOT_W - 1);
+
+	/* Bottom-rightish gun, bobbed with movement; kick up slightly on flash. */
+	x0 = (i16)(SCREEN_W / 2 - 40 + player->bob_x);
+	y0 = (i16)(SCREEN_H - 70 + player->bob_y);
+	if (player->flash > 0 && player->flash < 4) {
+		y0 = (i16)(y0 - (i16)(player->flash * 2));
+		bright = 180;
+	}
+	x1 = (i16)(x0 + 96);
+	y1 = (i16)(y0 + 72);
+
+	poly = (POLY_FT4 *)g_ctx.next;
+	setPolyFT4(poly);
+	setXY4(poly, x0, y0, x1, y0, x0, y1, x1, y1);
+	setUV4(poly, u0, 0, u1, 0, u0, 63, u1, 63);
+	setRGB0(poly, bright, bright, bright);
+	poly->tpage = g_wpn_tpage;
+	poly->clut = g_wpn_clut;
+	addPrim(&g_ctx.buf[g_ctx.active].ot[0], poly);
+	g_ctx.next += sizeof(POLY_FT4);
+	assert(g_ctx.next <= &g_ctx.buf[g_ctx.active].prims[PRIM_BUF_LEN]);
 }
 
 void r_draw_hud(const Player *player, bool exited, const char *map_name)
@@ -506,6 +699,7 @@ void r_draw_hud(const Player *player, bool exited, const char *map_name)
 	const char *wpn = "PISTOL";
 	if (player->weapon == WPN_SHOTGUN) wpn = "SHOTGUN";
 	else if (player->weapon == WPN_CHAINGUN) wpn = "CHAINGUN";
+	else if (player->weapon == WPN_ROCKET) wpn = "ROCKET";
 	FntPrint(-1, "%s HP:%d AM:%d %s\n",
 		map_name ? map_name : "MAP", player->health, player->ammo, wpn);
 	FntPrint(-1, "X fire O wpn /\\ use Sel next\n");

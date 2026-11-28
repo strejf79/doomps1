@@ -24,6 +24,7 @@ typedef struct FxWorld {
 
 void fx_init(FxWorld *fx);
 void fx_muzzle(FxWorld *fx, const Player *player);
+void fx_burst(FxWorld *fx, i16 cx, i16 cy, u16 count);
 void fx_tick(FxWorld *fx);
 void fx_draw(const FxWorld *fx);
 

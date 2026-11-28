@@ -24,6 +24,9 @@ void items_init_from_map(ItemWorld *iw, const MapRuntime *map)
 			it->kind = ITEM_SHOTGUN;
 		} else if (t->type == THING_CHAINGUN) {
 			it->kind = ITEM_CHAINGUN;
+		} else if (t->type == 2003 || t->type == 2004) {
+			/* Doom rocket launcher / plasma stand-in → our rocket. */
+			it->kind = ITEM_ROCKET;
 		} else {
 			continue;
 		}
@@ -40,8 +43,19 @@ void items_init_from_map(ItemWorld *iw, const MapRuntime *map)
 		iw->items[1] = (Item){ true, ITEM_HEALTH, (i16)(map->spawn_x - 30), map->spawn_z, map->spawn_sector };
 		iw->items[2] = (Item){ true, ITEM_AMMO, map->spawn_x, (i16)(map->spawn_z + 30), map->spawn_sector };
 		iw->items[3] = (Item){ true, ITEM_CHAINGUN, (i16)(map->spawn_x + 50), (i16)(map->spawn_z + 40), map->spawn_sector };
-		n = 4;
+		iw->items[4] = (Item){ true, ITEM_ROCKET, (i16)(map->spawn_x - 50), (i16)(map->spawn_z + 40), map->spawn_sector };
+		n = 5;
 		printf("items: seeded demo pickups near spawn\n");
+	} else {
+		/* Always ensure a rocket pickup near spawn for combat feel. */
+		if (n < MAX_ITEMS) {
+			iw->items[n] = (Item){
+				true, ITEM_ROCKET,
+				(i16)(map->spawn_x - 40), (i16)(map->spawn_z + 35),
+				map->spawn_sector
+			};
+			n++;
+		}
 	}
 	iw->count = n;
 	printf("items: %u pickups\n", n);
@@ -84,6 +98,11 @@ void items_tick(ItemWorld *iw, Player *player)
 			player->has_weapon[WPN_CHAINGUN] = 1;
 			player->weapon = WPN_CHAINGUN;
 			player->ammo += 30;
+			break;
+		case ITEM_ROCKET:
+			player->has_weapon[WPN_ROCKET] = 1;
+			player->weapon = WPN_ROCKET;
+			player->ammo += 10;
 			break;
 		}
 		it->active = false;

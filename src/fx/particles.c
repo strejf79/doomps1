@@ -39,6 +39,35 @@ void fx_muzzle(FxWorld *fx, const Player *player)
 	}
 }
 
+void fx_burst(FxWorld *fx, i16 cx, i16 cy, u16 count)
+{
+	u16 i;
+	u16 spawned = 0;
+	u16 want = count;
+	if (want > 16) {
+		want = 16;
+	}
+
+	for (i = 0; i < MAX_PARTICLES && spawned < want; i++) {
+		Particle *p = &fx->particles[i];
+		i16 ang;
+		if (p->active) {
+			continue;
+		}
+		ang = (i16)(spawned * 512);
+		p->active = true;
+		p->sx = (i16)(cx + ((spawned * 2) & 7) - 4);
+		p->sy = (i16)(cy + ((spawned * 3) & 7) - 4);
+		p->vx = (i16)(((spawned & 1) ? 1 : -1) * (2 + (spawned & 3)));
+		p->vy = (i16)(-2 - (spawned & 5));
+		p->life = (u8)(10 + (spawned & 7));
+		p->r = 255;
+		p->g = (u8)(140 - spawned * 6);
+		p->b = (u8)(30 + (ang & 31));
+		spawned++;
+	}
+}
+
 void fx_tick(FxWorld *fx)
 {
 	u16 i;
