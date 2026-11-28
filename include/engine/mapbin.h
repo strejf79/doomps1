@@ -56,7 +56,7 @@ typedef struct MapBinWall {
 	i16 x0, z0, x1, z1;
 	i16 portal_to;
 	u8  ar, ag, ab;
-	u8  flags; /* bit0 = door candidate (M4) */
+	u8  flags; /* bit0 = door; bits1-2 = atlas tex 0..3 */
 } MapBinWall;
 
 typedef struct MapBinThing {

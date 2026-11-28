@@ -12,6 +12,10 @@ typedef struct Rgb8 {
 } Rgb8;
 
 #define WALL_FLAG_DOOR 0x01
+/* bits 1-2: FreeDoom wall atlas tile 0..3 (see assets/tex/wall_atlas.txt) */
+#define WALL_TEX_SHIFT 1
+#define WALL_TEX_MASK  0x06
+#define WALL_TEX_ID(flags) (((flags) & WALL_TEX_MASK) >> WALL_TEX_SHIFT)
 
 typedef struct Wall {
 	i16 x0, z0;

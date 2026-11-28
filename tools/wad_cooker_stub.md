@@ -1,4 +1,6 @@
-# WAD → `.map.bin` cooker (DPM1 v2)
+# WAD → `.map.bin` + wall TIM cooker
+
+## Maps (DPM1 v2)
 
 ```bash
 python3 tools/cook_map.py --wad path/to/freedoom1.wad --map E1M1 \
@@ -8,6 +10,27 @@ python3 tools/cook_map.py --wad path/to/freedoom1.wad --map E1M1 \
 
 **Budgets (fail the cook if exceeded):** 24 sectors, 384 walls, 32 things, 12288 bytes.
 
-**v2 adds:** things (enemies/pickups/exit), exit marker, far LOD flags, door-candidate wall flags.
+**LOD soft caps:** cooker marks far sectors (`lod=1` at hop≥3, tightened if needed; farthest hop ring when depth≥2) and **fails** if a portal flood can submit more than ~160 near walls without LOD. Shallow floods under the soft wall cap may warn with zero far sectors.
 
-FreeDoom IWAD is not vendored; cook locally.
+**Bugfix:** map geometry lumps (`VERTEXES`, etc.) are resolved by directory order per map marker — not a name→last dict (that made every map cook the same geometry).
+
+**v2 adds:** things (enemies/pickups/exit), exit marker, far LOD flags, door + atlas tex bits in wall flags.
+
+## Wall TIM atlas
+
+```bash
+python3 tools/cook_wad_textures.py --wad path/to/freedoom1.wad \
+  --textures BRICK7 BROWN1 STARTAN2 METAL1 \
+  -o assets/tex/wall_atlas.tim
+```
+
+Produces a 256×64 4bpp TIM (four 64×64 tiles, shared CLUT) + `wall_atlas.txt` tile map.
+Cooked TIM outputs are committed under `assets/tex/`; the FreeDoom IWAD is **not** vendored.
+
+## One-shot
+
+```bash
+./scripts/cook-freedoom-maps.sh /path/to/freedoom1.wad
+```
+
+Cooks atlas + E1M1–E1M5 subsets into `assets/maps/` and `assets/disc/`.

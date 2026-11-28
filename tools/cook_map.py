@@ -21,6 +21,12 @@ BUDGET_WALLS = 384
 BUDGET_THINGS = 32
 BUDGET_BYTES = 12288
 
+# Soft caps for a single portal flood without far LOD (runtime MAX_VIS=24).
+# Cooker fails if any flood from a non-LOD sector can exceed these without LOD.
+SOFT_VIS_WALLS = 160
+SOFT_VIS_SECTORS = 16
+LOD_HOP = 3  # sectors at hop >= LOD_HOP get lod=1
+
 HDR_FMT = "<IHHHH hhhh hhh HH"  # magic ver sec wall thing | spawnxyz yaw sec | exitxyz sec | flags reserved
 # Actually: I H H H H  h h h h  h h h  H H
 HDR_FMT = "<IHHHH hhhh hhh HH".replace(" ", "")
@@ -40,6 +46,39 @@ THING_CHAINGUN = 2002
 ENEMY_TYPES = {3004, 3001, 9, 3002, 3003, 3005, 3006}
 PICKUP_TYPES = {2001, 2002, 2007, 2014, 2011, 2012, 2018}
 EXIT_LINE_SPECIALS = {11, 51, 52, 124}
+
+# FreeDoom wall names → atlas tile (tools/cook_wad_textures.py defaults).
+ATLAS_TEX = {
+    "BRICK7": 0,
+    "BRICK": 0,
+    "BRICK1": 0,
+    "BRICK2": 0,
+    "BRICK3": 0,
+    "BRICK4": 0,
+    "BRICK5": 0,
+    "BRICK6": 0,
+    "BRICK8": 0,
+    "BRICK9": 0,
+    "BROWN1": 1,
+    "BROWN144": 1,
+    "BROWN96": 1,
+    "BROWNGRN": 1,
+    "BROWNHUG": 1,
+    "BROWNPIP": 1,
+    "STARTAN1": 2,
+    "STARTAN2": 2,
+    "STARTAN3": 2,
+    "METAL1": 3,
+    "METAL": 3,
+    "METAL2": 3,
+    "METAL3": 3,
+    "SUPPORT": 3,
+    "STEPTOP": 3,
+}
+
+WALL_FLAG_DOOR = 0x01
+# bits 1-2 = atlas tile 0..3
+WALL_TEX_SHIFT = 1
 
 
 def shade(rgb, brightness: int):
@@ -151,17 +190,25 @@ def from_json(path: Path):
 
 
 def read_wad_lumps(data: bytes):
+    """Return (by_name, order, by_index).
+
+    by_name keeps the *last* lump of each name (global lumps like PLAYPAL).
+    Map geometry must use by_index / order — VERTEXES etc. repeat per map.
+    """
     if data[0:4] not in (b"IWAD", b"PWAD"):
         raise ValueError("not a WAD")
     num, dir_ofs = struct.unpack_from("<II", data, 4)
-    lumps = {}
+    by_name = {}
     order = []
+    by_index = []
     for i in range(num):
         off, size, name = struct.unpack_from("<II8s", data, dir_ofs + i * 16)
         name = name.split(b"\0", 1)[0].decode("ascii", "replace").upper()
-        lumps[name] = data[off : off + size]
+        blob = data[off : off + size]
+        by_name[name] = blob
         order.append(name)
-    return lumps, order
+        by_index.append(blob)
+    return by_name, order, by_index
 
 
 def find_map_marker(order, mapname: str):
@@ -172,34 +219,42 @@ def find_map_marker(order, mapname: str):
         raise SystemExit(f"map {mapname} not found") from e
 
 
-def parse_map(lumps, order, marker_idx: int):
+def parse_map(order, by_index, marker_idx: int):
+    """Parse one map's lumps from directory order (not the name→last dict)."""
     names = []
+    indices = {}
     i = marker_idx + 1
     while i < len(order):
         n = order[i]
-        if (len(n) == 4 and n[0] == "E" and n[2] == "M") or (n.startswith("MAP") and n[3:].isdigit()):
+        if (len(n) == 4 and n[0] == "E" and n[2] == "M") or (
+            n.startswith("MAP") and len(n) > 3 and n[3:].isdigit()
+        ):
             break
         names.append(n)
+        indices[n] = i
         i += 1
 
     for n in ("VERTEXES", "LINEDEFS", "SIDEDEFS", "SECTORS"):
-        if n not in lumps or n not in names:
-            raise SystemExit(f"missing lump {n}")
+        if n not in indices:
+            raise SystemExit(f"missing lump {n} after map marker")
 
     verts = []
-    raw = lumps["VERTEXES"]
+    raw = by_index[indices["VERTEXES"]]
     for i in range(0, len(raw), 4):
         x, y = struct.unpack_from("<hh", raw, i)
         verts.append((x, y))
 
     sides = []
-    raw = lumps["SIDEDEFS"]
+    raw = by_index[indices["SIDEDEFS"]]
     for i in range(0, len(raw), 30):
+        upper = raw[i + 4 : i + 12].split(b"\0", 1)[0].decode("ascii", "replace").upper()
+        lower = raw[i + 12 : i + 20].split(b"\0", 1)[0].decode("ascii", "replace").upper()
+        mid = raw[i + 20 : i + 28].split(b"\0", 1)[0].decode("ascii", "replace").upper()
         sector = struct.unpack_from("<h", raw, i + 28)[0]
-        sides.append(sector)
+        sides.append({"sector": sector, "upper": upper, "lower": lower, "mid": mid})
 
     sectors = []
-    raw = lumps["SECTORS"]
+    raw = by_index[indices["SECTORS"]]
     for i in range(0, len(raw), 26):
         floor_h, ceil_h = struct.unpack_from("<hh", raw, i)
         light = struct.unpack_from("<h", raw, i + 16)[0]
@@ -208,14 +263,14 @@ def parse_map(lumps, order, marker_idx: int):
         sectors.append({"floor": floor_h, "ceil": ceil_h, "light": light, "special": special, "tag": tag})
 
     lines = []
-    raw = lumps["LINEDEFS"]
+    raw = by_index[indices["LINEDEFS"]]
     for i in range(0, len(raw), 14):
         v0, v1, flags, special, tag, rside, lside = struct.unpack_from("<hhhhhhh", raw, i)
         lines.append((v0, v1, flags, special, tag, rside, lside))
 
     things = []
-    if "THINGS" in lumps and "THINGS" in names:
-        raw = lumps["THINGS"]
+    if "THINGS" in indices:
+        raw = by_index[indices["THINGS"]]
         for i in range(0, len(raw), 10):
             x, y, angle, typ, flags = struct.unpack_from("<hhHHH", raw, i)
             things.append((x, y, angle, typ, flags))
@@ -223,11 +278,103 @@ def parse_map(lumps, order, marker_idx: int):
     return verts, sides, sectors, lines, things
 
 
+def atlas_tile_for_name(name: str) -> int:
+    if not name or name == "-" or name.startswith("-"):
+        return 0
+    if name in ATLAS_TEX:
+        return ATLAS_TEX[name]
+    for prefix, tile in ATLAS_TEX.items():
+        if name.startswith(prefix):
+            return tile
+    # Stable hash across unknown FreeDoom names → 0..3
+    return sum(ord(c) for c in name) & 3
+
+
+def pick_wall_tex(side: dict | None, two_sided: bool) -> int:
+    if not side:
+        return 0
+    mid = side.get("mid") or ""
+    if mid and mid != "-":
+        return atlas_tile_for_name(mid)
+    if two_sided:
+        for key in ("upper", "lower"):
+            n = side.get(key) or ""
+            if n and n != "-":
+                return atlas_tile_for_name(n)
+    return 0
+
+
+def validate_lod_flood(out_secs, out_walls, soft_walls=SOFT_VIS_WALLS, soft_secs=SOFT_VIS_SECTORS):
+    """Return None on ok, or an error string if flood soft caps need more LOD.
+
+    Far sectors (lod!=0) contribute 0 wall prims at runtime; they still consume a
+    vis-sector slot, so we count them toward the sector soft cap.
+    """
+    n = len(out_secs)
+    adj = [[] for _ in range(n)]
+    for si, s in enumerate(out_secs):
+        for wi in range(s["wall_begin"], s["wall_begin"] + s["wall_count"]):
+            dest = out_walls[wi].get("portal_to", -1)
+            if dest >= 0:
+                adj[si].append(dest)
+
+    worst_walls = 0
+    worst_secs = 0
+    worst_from = 0
+    for start in range(n):
+        if out_secs[start].get("lod", 0) != 0:
+            continue
+        seen = []
+        seen_set = {start}
+        q = deque([start])
+        seen.append(start)
+        while q and len(seen) < soft_secs + 4:
+            cur = q.popleft()
+            for dest in adj[cur]:
+                if dest not in seen_set:
+                    seen_set.add(dest)
+                    seen.append(dest)
+                    q.append(dest)
+        vis = seen[:soft_secs]
+        wall_cost = 0
+        for si in vis:
+            if out_secs[si].get("lod", 0) == 0:
+                wall_cost += out_secs[si]["wall_count"]
+        if wall_cost > worst_walls:
+            worst_walls = wall_cost
+            worst_secs = len(vis)
+            worst_from = start
+        if wall_cost > soft_walls:
+            return (
+                f"flood from sector {start} can submit {wall_cost} near walls "
+                f"(soft cap {soft_walls}) across {len(vis)} vis sectors"
+            )
+
+    lod_n = sum(1 for s in out_secs if s.get("lod", 0) != 0)
+    # Only *require* far markers when a full near flood would blow the soft wall cap.
+    near_all = sum(s["wall_count"] for s in out_secs)
+    if lod_n == 0 and near_all > soft_walls:
+        return (
+            f"cooked {n} sectors, 0 far LOD, but all-near wall total {near_all} "
+            f"> soft cap {soft_walls}"
+        )
+    if lod_n == 0 and n >= 8:
+        print(
+            f"lod warn: {n} sectors with no far LOD (near walls={near_all} ≤ soft {soft_walls}) "
+            f"— shallow flood; OK"
+        )
+    print(
+        f"lod check ok: {lod_n}/{n} far sectors; worst near-wall flood="
+        f"{worst_walls} from sec {worst_from} (vis≈{worst_secs})"
+    )
+    return None
+
+
 def cook_wad_subset(wad_path: Path, mapname: str, scale: int, max_sectors: int):
     data = wad_path.read_bytes()
-    lumps, order = read_wad_lumps(data)
+    _by_name, order, by_index = read_wad_lumps(data)
     idx = find_map_marker(order, mapname)
-    verts, sides, doom_secs, lines, doom_things = parse_map(lumps, order, idx)
+    verts, sides, doom_secs, lines, doom_things = parse_map(order, by_index, idx)
 
     spawn_x = spawn_z = 0
     spawn_angle = 0
@@ -241,20 +388,25 @@ def cook_wad_subset(wad_path: Path, mapname: str, scale: int, max_sectors: int):
     for v0, v1, flags, special, tag, rside, lside in lines:
         if rside < 0 or rside >= len(sides):
             continue
-        rs = sides[rside]
-        ls = sides[lside] if 0 <= lside < len(sides) else -1
+        rs = sides[rside]["sector"]
+        ls = sides[lside]["sector"] if 0 <= lside < len(sides) else -1
         x0, z0 = verts[v0]
         x1, z1 = verts[v1]
-        door_flag = 1 if (flags & 0x20) or special in (1, 26, 27, 28, 31, 32, 33, 34) else 0
-        sec_lines[rs].append((x0, z0, x1, z1, ls if ls != rs else -1, door_flag, special))
+        two_sided = ls >= 0 and ls != rs
+        door_flag = WALL_FLAG_DOOR if (flags & 0x20) or special in (1, 26, 27, 28, 31, 32, 33, 34) else 0
+        tex_r = pick_wall_tex(sides[rside], two_sided)
+        tex_l = pick_wall_tex(sides[lside] if 0 <= lside < len(sides) else None, two_sided)
+        flag_r = door_flag | ((tex_r & 3) << WALL_TEX_SHIFT)
+        flag_l = door_flag | ((tex_l & 3) << WALL_TEX_SHIFT)
+        sec_lines[rs].append((x0, z0, x1, z1, ls if ls != rs else -1, flag_r, special))
         if ls >= 0 and ls != rs:
-            sec_lines[ls].append((x1, z1, x0, z0, rs, door_flag, special))
+            sec_lines[ls].append((x1, z1, x0, z0, rs, flag_l, special))
         if special in EXIT_LINE_SPECIALS:
             exit_candidates.append(((x0 + x1) // 2, (z0 + z1) // 2, rs))
 
     def aabb_for(si):
         xs, zs = [], []
-        for x0, z0, x1, z1, _p, _d, _s in sec_lines[si]:
+        for x0, z0, x1, z1, _p, _f, _s in sec_lines[si]:
             xs += [x0, x1]
             zs += [z0, z1]
         if not xs:
@@ -276,7 +428,7 @@ def cook_wad_subset(wad_path: Path, mapname: str, scale: int, max_sectors: int):
     seen.append(start_sec)
     while q and len(seen) < max_sectors:
         cur = q.popleft()
-        for _x0, _z0, _x1, _z1, dest, _df, _sp in sec_lines[cur]:
+        for _x0, _z0, _x1, _z1, dest, _fl, _sp in sec_lines[cur]:
             if dest >= 0 and dest not in seen_set and len(seen) < max_sectors:
                 seen_set.add(dest)
                 seen.append(dest)
@@ -302,53 +454,69 @@ def cook_wad_subset(wad_path: Path, mapname: str, scale: int, max_sectors: int):
     q2 = deque([seen[0]])
     while q2:
         c = q2.popleft()
-        for _a, _b, _c, _d, dest, _df, _sp in sec_lines[c]:
+        for _a, _b, _c, _d, dest, _fl, _sp in sec_lines[c]:
             if dest in remap and dest not in hop:
                 hop[dest] = hop[c] + 1
                 q2.append(dest)
 
-    for old in seen:
-        ds = doom_secs[old]
-        minx, maxx, minz, maxz = aabb_for(old)
-        wall_begin = len(out_walls)
-        for x0, z0, x1, z1, dest, door_flag, _sp in sec_lines[old]:
-            portal = remap[dest] if dest in remap else -1
-            if dest >= 0 and dest not in remap:
-                portal = -1
-            out_walls.append(
+    # Adaptive LOD: prefer hop>=LOD_HOP; tighten only if soft wall flood fails.
+    # Also mark the farthest hop ring so shallow maps still get ≥1 far sector when deep enough.
+    max_hop = max(hop.get(s, 0) for s in seen) if seen else 0
+    lod_err = "LOD not applied"
+    for lod_hop in range(LOD_HOP, 0, -1):
+        out_secs = []
+        out_walls = []
+        for old in seen:
+            ds = doom_secs[old]
+            minx, maxx, minz, maxz = aabb_for(old)
+            wall_begin = len(out_walls)
+            for x0, z0, x1, z1, dest, wflags, _sp in sec_lines[old]:
+                portal = remap[dest] if dest in remap else -1
+                if dest >= 0 and dest not in remap:
+                    portal = -1
+                out_walls.append(
+                    {
+                        "x0": S(x0),
+                        "z0": S(z0),
+                        "x1": S(x1),
+                        "z1": S(z1),
+                        "portal_to": portal,
+                        "ar": 180,
+                        "ag": 180,
+                        "ab": 180,
+                        "flags": wflags,
+                    }
+                )
+            bri = max(32, min(255, int(ds["light"])))
+            rgb = palette[remap[old] % len(palette)]
+            light = shade(rgb, bri)
+            ceil_y = -max(40, min(200, S(ds["ceil"] - ds["floor"]) or 120))
+            h = hop.get(old, 0)
+            lod = 1 if h >= lod_hop or (max_hop >= 2 and h == max_hop and h >= 2) else 0
+            out_secs.append(
                 {
-                    "x0": S(x0),
-                    "z0": S(z0),
-                    "x1": S(x1),
-                    "z1": S(z1),
-                    "portal_to": portal,
-                    "ar": 180,
-                    "ag": 180,
-                    "ab": 180,
-                    "flags": door_flag,
+                    "floor_y": 0,
+                    "ceil_y": ceil_y,
+                    "color_id": (remap[old] % 250) + 1,
+                    "brightness": bri,
+                    "light": light,
+                    "lod": lod,
+                    "min_x": S(minx),
+                    "max_x": S(maxx),
+                    "min_z": S(minz),
+                    "max_z": S(maxz) - (1 if remap[old] == remap[start_sec] else 0),
+                    "wall_begin": wall_begin,
+                    "wall_count": len(out_walls) - wall_begin,
                 }
             )
-        bri = max(32, min(255, int(ds["light"])))
-        rgb = palette[remap[old] % len(palette)]
-        light = shade(rgb, bri)
-        ceil_y = -max(40, min(200, S(ds["ceil"] - ds["floor"]) or 120))
-        lod = 1 if hop.get(old, 0) >= 3 else 0
-        out_secs.append(
-            {
-                "floor_y": 0,
-                "ceil_y": ceil_y,
-                "color_id": (remap[old] % 250) + 1,
-                "brightness": bri,
-                "light": light,
-                "lod": lod,
-                "min_x": S(minx),
-                "max_x": S(maxx),
-                "min_z": S(minz),
-                "max_z": S(maxz) - (1 if remap[old] == remap[start_sec] else 0),
-                "wall_begin": wall_begin,
-                "wall_count": len(out_walls) - wall_begin,
-            }
-        )
+        lod_err = validate_lod_flood(out_secs, out_walls)
+        if lod_err is None:
+            if lod_hop != LOD_HOP:
+                print(f"lod: using hop>={lod_hop} (max_hop={max_hop})")
+            break
+        print(f"lod: tightening hop→{lod_hop - 1} after: {lod_err}")
+    else:
+        raise SystemExit(f"LOD BUDGET FAIL: {lod_err}")
 
     def find_sector_scaled(sx, sz):
         for si, s in enumerate(out_secs):

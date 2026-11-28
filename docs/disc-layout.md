@@ -15,10 +15,12 @@
 | `DATA/MAP.BIN` | FreeDoom E1M1 subset (embedded fail-soft too) |
 | `DATA/MAP2.BIN` | FreeDoom E1M2 subset |
 | `DATA/MAP3.BIN` | FreeDoom E1M3 subset |
+| `DATA/MAP4.BIN` | FreeDoom E1M4 subset |
+| `DATA/MAP5.BIN` | FreeDoom E1M5 subset |
 | `DATA/PREFETC.TOC` | Prefetch adjacency list |
 | `DATA/SFX.BIN` | Placeholder SFX bank header |
 
-Volume id: `DOOMPS1_M6X`. Single Mode-2 data track. SFX currently embed in the EXE via `.VAG` incbin; `DATA/SFX.BIN` remains a disc placeholder for a future streamed bank.
+Volume id: `DOOMPS1_FDX`. Single Mode-2 data track. Wall atlas embeds in the EXE (`assets/tex/wall_atlas.tim`). SFX currently embed via `.VAG` incbin; `DATA/SFX.BIN` remains a disc placeholder for a future streamed bank.
 
 ### Host checks
 

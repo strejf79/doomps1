@@ -2,14 +2,14 @@
 <!--
 	Processed by CMake / mkpsxiso. Paths are relative to the build directory
 	unless prefixed with ${PROJECT_SOURCE_DIR}.
-	Plan M5: DATA/ payloads for map + prefetch TOC + SFX placeholder.
+	Post-M6: DATA/ FreeDoom E1M1–E1M5 + prefetch TOC + SFX placeholder.
 -->
 <iso_project>
 	<track type="data">
 		<identifiers
 			system			="PLAYSTATION"
-			volume			="DOOMPS1_TEX"
-			volume_set		="DOOMPS1_TEX"
+			volume			="DOOMPS1_FDX"
+			volume_set		="DOOMPS1_FDX"
 			publisher		="JOHANNES_BRORSSON"
 			data_preparer	="PSN00BSDK ${PSN00BSDK_VERSION}"
 			application		="PLAYSTATION"
@@ -27,6 +27,10 @@
 					source="${PROJECT_SOURCE_DIR}/assets/disc/map2.bin" />
 				<file name="MAP3.BIN" type="data"
 					source="${PROJECT_SOURCE_DIR}/assets/disc/map3.bin" />
+				<file name="MAP4.BIN" type="data"
+					source="${PROJECT_SOURCE_DIR}/assets/disc/map4.bin" />
+				<file name="MAP5.BIN" type="data"
+					source="${PROJECT_SOURCE_DIR}/assets/disc/map5.bin" />
 				<file name="PREFETC.TOC" type="data"
 					source="${PROJECT_SOURCE_DIR}/assets/disc/prefetch.toc.txt" />
 				<file name="SFX.BIN" type="data"

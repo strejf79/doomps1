@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Johannes Brorsson. All Rights Reserved.
  *
- * Post-M6: multi FreeDoom subsets on disc; Select / EXIT advances map.
+ * Post-M6: FreeDoom E1M1–E1M5 disc slots; Select / EXIT advances map.
  */
 #include "engine/audio.h"
 #include "engine/disc.h"
@@ -19,18 +19,22 @@
 
 #include <stdio.h>
 
-#define MAP_SLOT_COUNT 3
+#define MAP_SLOT_COUNT 5
 
 static const char *const g_map_paths[MAP_SLOT_COUNT] = {
 	"\\DATA\\MAP.BIN;1",
 	"\\DATA\\MAP2.BIN;1",
 	"\\DATA\\MAP3.BIN;1",
+	"\\DATA\\MAP4.BIN;1",
+	"\\DATA\\MAP5.BIN;1",
 };
 
 static const char *const g_map_names[MAP_SLOT_COUNT] = {
 	"E1M1",
 	"E1M2",
 	"E1M3",
+	"E1M4",
+	"E1M5",
 };
 
 static u8 g_disc_map[MAP_BUDGET_BYTES];
@@ -121,7 +125,7 @@ int main(int argc, const char **argv)
 	(void)argc;
 	(void)argv;
 
-	printf("doomps1 textured walls PAL %dx%d\n", SCREEN_W, SCREEN_H);
+	printf("doomps1 FreeDoom atlas+maps PAL %dx%d\n", SCREEN_W, SCREEN_H);
 
 	plat_init();
 	disc_init();

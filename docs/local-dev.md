@@ -69,7 +69,7 @@ cmake --build build
 | Cross / Square | Fire |
 | Circle | Next weapon |
 | Triangle | Use door / elevator |
-| Select | Next map (E1M1→E1M2→E1M3) |
+| Select | Next map (E1M1→…→E1M5) |
 
 ## 4. After you play
 

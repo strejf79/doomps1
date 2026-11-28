@@ -24,10 +24,16 @@ grep -q 'name="DATA"' "$ISO_XML" || fail "iso.xml missing DATA dir"
 grep -q 'name="MAP.BIN"' "$ISO_XML" || fail "iso.xml missing MAP.BIN"
 grep -q 'name="MAP2.BIN"' "$ISO_XML" || fail "iso.xml missing MAP2.BIN"
 grep -q 'name="MAP3.BIN"' "$ISO_XML" || fail "iso.xml missing MAP3.BIN"
+grep -q 'name="MAP4.BIN"' "$ISO_XML" || fail "iso.xml missing MAP4.BIN"
+grep -q 'name="MAP5.BIN"' "$ISO_XML" || fail "iso.xml missing MAP5.BIN"
 grep -q 'name="PREFETC.TOC"' "$ISO_XML" || fail "iso.xml missing PREFETC.TOC"
 grep -q 'name="SFX.BIN"' "$ISO_XML" || fail "iso.xml missing SFX.BIN"
 
-grep -qE 'DOOMPS1_(M[56]|TEX)' "$ISO_XML" || fail "iso.xml volume not DOOMPS1_M5/M6/TEX"
+grep -qE 'DOOMPS1_(M[56]|TEX|FDX)' "$ISO_XML" || fail "iso.xml volume not DOOMPS1_M5/M6/TEX/FDX"
+
+[[ -f "$ROOT/assets/tex/wall_atlas.tim" ]] || fail "missing assets/tex/wall_atlas.tim"
+[[ -f "$ROOT/assets/disc/map4.bin" ]] || fail "missing assets/disc/map4.bin"
+[[ -f "$ROOT/assets/disc/map5.bin" ]] || fail "missing assets/disc/map5.bin"
 
 # Prefer dumpsxiso when SDK env is loaded
 if command -v dumpsxiso >/dev/null 2>&1; then
@@ -37,6 +43,8 @@ if command -v dumpsxiso >/dev/null 2>&1; then
 		find "$TMP" -iname 'MAP.BIN' | grep -q . || fail "ISO extract missing MAP.BIN"
 		find "$TMP" -iname 'MAP2.BIN' | grep -q . || fail "ISO extract missing MAP2.BIN"
 		find "$TMP" -iname 'MAP3.BIN' | grep -q . || fail "ISO extract missing MAP3.BIN"
+		find "$TMP" -iname 'MAP4.BIN' | grep -q . || fail "ISO extract missing MAP4.BIN"
+		find "$TMP" -iname 'MAP5.BIN' | grep -q . || fail "ISO extract missing MAP5.BIN"
 		find "$TMP" -iname 'PREFETC.TOC' -o -iname 'PREFETCH.TOC' | grep -q . \
 			|| find "$TMP" -iname 'PREFETC*' | grep -q . \
 			|| fail "ISO extract missing PREFETC.TOC"
