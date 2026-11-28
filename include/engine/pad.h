@@ -17,6 +17,7 @@ typedef struct PadState {
 	bool use_pressed;   /* Triangle — doors */
 	bool weapon_next;   /* Circle — cycle weapons */
 	bool select_pressed; /* Select — next map */
+	bool start_pressed;  /* Start — title / pause hooks */
 } PadState;
 
 void pad_init(void);

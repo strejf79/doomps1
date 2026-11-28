@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.21)
 project(
 	doomps1
 	LANGUAGES    C ASM
-	VERSION 0.9.1
+	VERSION 0.9.2
 	DESCRIPTION "From-scratch PS1 Doom-style engine (PAL 320x256)"
 )
 
@@ -49,6 +49,7 @@ psn00bsdk_target_incbin(doomps1 PRIVATE tex_wall_atlas ${PROJECT_SOURCE_DIR}/ass
 psn00bsdk_target_incbin(doomps1 PRIVATE tex_flats ${PROJECT_SOURCE_DIR}/assets/tex/flats.tim)
 psn00bsdk_target_incbin(doomps1 PRIVATE tex_sprites ${PROJECT_SOURCE_DIR}/assets/tex/sprites.tim)
 psn00bsdk_target_incbin(doomps1 PRIVATE tex_weapons ${PROJECT_SOURCE_DIR}/assets/tex/weapons.tim)
+psn00bsdk_target_incbin(doomps1 PRIVATE tex_hud_face ${PROJECT_SOURCE_DIR}/assets/tex/hud_face.tim)
 # Procedural assets/tex/wall64.tim kept for host tooling (gen_wall_tim.py); not embedded.
 
 psn00bsdk_add_cd_image(

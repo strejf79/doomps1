@@ -50,12 +50,19 @@ static bool g_spr_tex_ok;
 static u16 g_wpn_tpage;
 static u16 g_wpn_clut;
 static bool g_wpn_tex_ok;
+static u16 g_hud_tpage;
+static u16 g_hud_clut;
+static bool g_hud_tex_ok;
 
 /* FreeDoom 4×64 atlases (incbin). Procedural wall64.tim kept for host tooling. */
 extern const u32 tex_wall_atlas[];
 extern const u32 tex_flats[];
 extern const u32 tex_sprites[];
 extern const u32 tex_weapons[];
+extern const u32 tex_hud_face[];
+
+#define HUD_FACE_SLOT_W 32
+#define HUD_FACE_H      32
 
 static void r_load_tim(
 	const u32 *blob,
@@ -87,6 +94,7 @@ static void r_load_textures(void)
 	r_load_tim(tex_flats, &g_flat_tpage, &g_flat_clut, &g_flat_tex_ok, "flats");
 	r_load_tim(tex_sprites, &g_spr_tpage, &g_spr_clut, &g_spr_tex_ok, "sprites");
 	r_load_tim(tex_weapons, &g_wpn_tpage, &g_wpn_clut, &g_wpn_tex_ok, "weapons");
+	r_load_tim(tex_hud_face, &g_hud_tpage, &g_hud_clut, &g_hud_tex_ok, "hud_face");
 }
 
 static Rgb8 vert_lit(const World *w, i16 sec_i, i16 x, i16 z)
@@ -123,7 +131,8 @@ void r_init(void)
 	r_load_textures();
 
 	FntLoad(960, 0);
-	FntOpen(8, 8, 304, 72, 0, 160);
+	/* Tall window so title splash + HUD share the same debug font stream. */
+	FntOpen(8, 8, 304, 220, 0, 256);
 
 	SetDispMask(1);
 }
@@ -745,16 +754,120 @@ void r_draw_viewmodel(const Player *player)
 	assert(g_ctx.next <= &g_ctx.buf[g_ctx.active].prims[PRIM_BUF_LEN]);
 }
 
+static u8 hud_face_slot(const Player *player)
+{
+	i16 hp = player->health;
+
+	/* Damage ouch overrides health band while pain flash is hot. */
+	if (hp <= 0) {
+		return 5;
+	}
+	if (player->flash >= 5) {
+		return 4;
+	}
+	if (hp >= 80) {
+		return 0;
+	}
+	if (hp >= 50) {
+		return 1;
+	}
+	if (hp >= 25) {
+		return 2;
+	}
+	return 3;
+}
+
+static void r_draw_hud_face(const Player *player)
+{
+	POLY_FT4 *poly;
+	u8 slot, u0, u1;
+	i16 x0, y0, x1, y1;
+	u8 bright = 128;
+
+	if (!g_hud_tex_ok) {
+		return;
+	}
+
+	slot = hud_face_slot(player);
+	u0 = (u8)(slot * HUD_FACE_SLOT_W);
+	u1 = (u8)(u0 + HUD_FACE_SLOT_W - 1);
+	x0 = 8;
+	y0 = (i16)(SCREEN_H - 40);
+	x1 = (i16)(x0 + 36);
+	y1 = (i16)(y0 + 36);
+	if (player->flash >= 5) {
+		bright = 180;
+	}
+
+	poly = (POLY_FT4 *)g_ctx.next;
+	setPolyFT4(poly);
+	setXY4(poly, x0, y0, x1, y0, x0, y1, x1, y1);
+	setUV4(poly, u0, 0, u1, 0, u0, (u8)(HUD_FACE_H - 1), u1, (u8)(HUD_FACE_H - 1));
+	setRGB0(poly, bright, bright, bright);
+	poly->tpage = g_hud_tpage;
+	poly->clut = g_hud_clut;
+	addPrim(&g_ctx.buf[g_ctx.active].ot[0], poly);
+	g_ctx.next += sizeof(POLY_FT4);
+	assert(g_ctx.next <= &g_ctx.buf[g_ctx.active].prims[PRIM_BUF_LEN]);
+}
+
 void r_draw_hud(const Player *player, bool exited, const char *map_name)
 {
 	const char *wpn = "PISTOL";
 	if (player->weapon == WPN_SHOTGUN) wpn = "SHOTGUN";
 	else if (player->weapon == WPN_CHAINGUN) wpn = "CHAINGUN";
 	else if (player->weapon == WPN_ROCKET) wpn = "ROCKET";
+
+	r_draw_hud_face(player);
+
 	FntPrint(-1, "%s HP:%d AM:%d %s\n",
 		map_name ? map_name : "MAP", player->health, player->ammo, wpn);
 	FntPrint(-1, "X fire O wpn /\\ use Sel next\n");
 	if (player->health <= 0) FntPrint(-1, "YOU ARE DEAD\n");
 	else if (exited) FntPrint(-1, "EXIT! next...\n");
+	FntFlush(-1);
+}
+
+void r_draw_title(u16 blink)
+{
+	TILE *bg;
+	TILE *bar;
+
+	/* Full-screen dark red wash over the clear color. */
+	bg = (TILE *)g_ctx.next;
+	setTile(bg);
+	setXY0(bg, 0, 0);
+	setWH(bg, SCREEN_W, SCREEN_H);
+	setRGB0(bg, 18, 6, 6);
+	addPrim(&g_ctx.buf[g_ctx.active].ot[0], bg);
+	g_ctx.next += sizeof(TILE);
+
+	bar = (TILE *)g_ctx.next;
+	setTile(bar);
+	setXY0(bar, 24, 88);
+	setWH(bar, SCREEN_W - 48, 4);
+	setRGB0(bar, 140, 30, 24);
+	addPrim(&g_ctx.buf[g_ctx.active].ot[0], bar);
+	g_ctx.next += sizeof(TILE);
+
+	bar = (TILE *)g_ctx.next;
+	setTile(bar);
+	setXY0(bar, 24, 148);
+	setWH(bar, SCREEN_W - 48, 2);
+	setRGB0(bar, 90, 20, 16);
+	addPrim(&g_ctx.buf[g_ctx.active].ot[0], bar);
+	g_ctx.next += sizeof(TILE);
+	assert(g_ctx.next <= &g_ctx.buf[g_ctx.active].prims[PRIM_BUF_LEN]);
+
+	FntPrint(-1, "\n\n\n\n\n");
+	FntPrint(-1, "        doomps1\n");
+	FntPrint(-1, "   Johannes Brorsson\n");
+	FntPrint(-1, "\n");
+	if ((blink & 32) == 0) {
+		FntPrint(-1, "  Press Start / Cross\n");
+	} else {
+		FntPrint(-1, "\n");
+	}
+	FntPrint(-1, "\n   PAL 320x256  M0-M6\n");
 	FntFlush(-1);
 }
