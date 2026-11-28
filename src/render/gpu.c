@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Johannes Brorsson. All Rights Reserved.
  * Double-buffered OT + GTE hybrid 2.5D with colored static Gouraud lighting.
  *
- * Floors/ceilings: POLY_G4. Walls: POLY_GT4 + 4bpp brick TIM atlas.
+ * Floors/ceilings: POLY_G4. Walls: POLY_GT4 + FreeDoom 4bpp TIM atlas.
  */
 #include "engine/render.h"
 
@@ -16,6 +16,7 @@
 
 #define OT_LEN       256
 #define PRIM_BUF_LEN 32768
+#define WALL_TILE_PX 64
 
 typedef struct RenderBuffer {
 	DISPENV disp;
@@ -35,13 +36,14 @@ static u16 g_wall_tpage;
 static u16 g_wall_clut;
 static bool g_wall_tex_ok;
 
-extern const u32 tex_wall64[];
+/* FreeDoom 4×64 atlas (incbin). Procedural wall64.tim kept for host tooling. */
+extern const u32 tex_wall_atlas[];
 
 static void r_load_wall_texture(void)
 {
 	TIM_IMAGE tim;
 
-	GetTimInfo(tex_wall64, &tim);
+	GetTimInfo(tex_wall_atlas, &tim);
 	if (tim.mode & 0x8) {
 		LoadImage(tim.crect, tim.caddr);
 	}
@@ -50,8 +52,9 @@ static void r_load_wall_texture(void)
 	g_wall_tpage = getTPage((int)(tim.mode & 0x3), 0, tim.prect->x, tim.prect->y);
 	g_wall_clut = getClut(tim.crect->x, tim.crect->y);
 	g_wall_tex_ok = true;
-	printf("tex: wall64 tpage=%u clut=%u mode=%u\n",
-		g_wall_tpage, g_wall_clut, (unsigned)tim.mode);
+	printf("tex: wall_atlas tpage=%u clut=%u mode=%u w=%d h=%d\n",
+		g_wall_tpage, g_wall_clut, (unsigned)tim.mode,
+		tim.prect->w, tim.prect->h);
 }
 
 void r_init(void)
@@ -305,13 +308,19 @@ static int draw_wall(const World *w, i16 sec_i, const Wall *wall)
 	setVector(&v[2], wall->x0, s->ceil_y, wall->z0);
 	setVector(&v[3], wall->x1, s->ceil_y, wall->z1);
 
-	/* Bottom-left → bottom-right → top-left → top-right; UVs cover full 64² brick. */
-	if (submit_gtquad(&v[0], &v[1], &v[2], &v[3], c0, c1, c2, c3,
-			0, 63, 63, 63, 0, 0, 63, 0, 1)) {
-		return 1;
+	/* Atlas tile from wall flags bits 1-2; each tile is 64×64 in a 256×64 strip. */
+	{
+		u8 tile = (u8)WALL_TEX_ID(wall->flags);
+		u8 u0 = (u8)(tile * WALL_TILE_PX);
+		u8 u1 = (u8)(u0 + WALL_TILE_PX - 1);
+
+		if (submit_gtquad(&v[0], &v[1], &v[2], &v[3], c0, c1, c2, c3,
+				u0, 63, u1, 63, u0, 0, u1, 0, 1)) {
+			return 1;
+		}
+		return submit_gtquad(&v[1], &v[0], &v[3], &v[2], c1, c0, c3, c2,
+				u1, 63, u0, 63, u1, 0, u0, 0, 1);
 	}
-	return submit_gtquad(&v[1], &v[0], &v[3], &v[2], c1, c0, c3, c2,
-			63, 63, 0, 63, 63, 0, 0, 0, 1);
 }
 
 static void setup_camera(const Player *player)
@@ -384,6 +393,12 @@ void r_draw_monsters(const World *w, const Player *player, const EntityWorld *ew
 			continue;
 		}
 
+		/* Far LOD sectors: skip monster sprites (fill-rate). */
+		if (m->sector >= 0 && (u16)m->sector < w->sector_count
+			&& w->sectors[m->sector].lod != 0) {
+			continue;
+		}
+
 		mx = m->x >> 12;
 		mz = m->z >> 12;
 		floor_y = 0;
@@ -405,7 +420,7 @@ void r_draw_monsters(const World *w, const Player *player, const EntityWorld *ew
 				c2 = c0;
 				c3 = c0;
 			}
-			} else {
+		} else {
 			c0.r = 200; c0.g = 40; c0.b = 40;
 			c1 = c0;
 			c2 = c0;

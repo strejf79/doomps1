@@ -13,7 +13,7 @@ From-scratch **PlayStation 1** Doom-*style* engine by Johannes Brorsson.
 
 ## Current tip
 
-Plan milestones **M0–M6** are on `engine` (multi-map disc slots + SPU stub). Active polish: **textured brick walls** (`POLY_GT4` + 4bpp TIM).
+Plan milestones **M0–M6** are on `engine`. Active polish: **FreeDoom wall TIM atlas** + **E1M1–E1M5** disc slots (Select cycles maps) + cooker far-LOD soft caps.
 
 ## Local PC (you + DuckStation)
 
@@ -31,9 +31,10 @@ make doctor && make
 Need `cmake` + `ninja` on PATH (`winget install Kitware.CMake Ninja-build.Ninja`).  
 Full handoff: **[docs/local-dev.md](docs/local-dev.md)**.
 
-Optional re-cook (host IWAD, not vendored):
+Optional re-cook (host IWAD, not vendored — FreeDoom is free/libre):
 
 ```bash
+# IWAD not in git; cooked TIM + .map.bin under assets/ are committed
 ./scripts/cook-freedoom-maps.sh /path/to/freedoom1.wad
 make
 ```

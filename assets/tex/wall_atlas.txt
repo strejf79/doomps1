@@ -1,0 +1,5 @@
+# wall atlas tile map (u0 = tile*64)
+0	BRICK7
+1	BROWN1
+2	STARTAN2
+3	METAL1

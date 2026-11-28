@@ -39,7 +39,7 @@ Artifacts under `build/`:
 3. File → Boot CD Image → `build/doomps1.cue`.
 4. Enable TTY if you want the boot `printf`.
 
-**Expected:** textured brick walls (POLY_GT4) + M5/M6 disc/audio + three FreeDoom subsets. Prefer **PAL**.
+**Expected:** FreeDoom wall TIM atlas (POLY_GT4) + E1M1–E1M5 disc slots + SPU stub. Prefer **PAL**.
 
 | Input | Action |
 |-------|--------|
@@ -48,7 +48,7 @@ Artifacts under `build/`:
 | Cross / Square | Fire + weapon SFX |
 | Circle | Next weapon |
 | Triangle | Use door / elevator |
-| Select | Next map slot |
+| Select | Next map (E1M1→…→E1M5) |
 | EXIT | Auto-advances after a short hold |
 
 Disc layout: [`disc-layout.md`](./disc-layout.md). Regenerate SFX: `python3 tools/gen_vag_placeholders.py`.
@@ -74,5 +74,5 @@ make
 - **Plan M4:** doors/elevators, pickups, 3 weapons, staggered AI  
 - **Plan M5 (partial):** cue/bin `DATA/` layout, prefetch + fail-soft seeks (no real hardware here)  
 - **Plan M6:** SPU ADPCM SFX + music stub  
-- **Post-M6:** E1M1–E1M3 disc slots; Select / EXIT advances  
+- **Post-M6:** E1M1–E1M5 disc slots; FreeDoom wall atlas; cooker far-LOD soft caps  
 

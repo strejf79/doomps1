@@ -21,6 +21,8 @@ compile_commands.json
 .idea/
 *.user
 .DS_Store
+**/__pycache__/
+*.pyc
 
 # Local SDK / FreeDoom downloads (cook locally)
 /third_party/psn00bsdk/
