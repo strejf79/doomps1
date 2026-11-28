@@ -9,11 +9,11 @@ From-scratch **PlayStation 1** Doom-*style* engine by Johannes Brorsson.
 | Toolchain | **PSn00bSDK + Nugget** (`mipsel-none-elf`) |
 | Video | **PAL 320×256**, dither off |
 | License | **Proprietary / All Rights Reserved** — see `LICENSE` |
-| Canonical branch | **`engine`** |
+| Canonical branch | **`engine`** (GitHub default when set; `master` is legacy archive only) |
 
 ## Current tip
 
-Plan milestones **M0–M6** are on `engine`. Feel polish: **elevators/lifts** (player rides), **textured floor/ceil flats** (POLY_GT4 atlas, G4 fallback), **capped dyn lights** (≤4 muzzle/blast vertex tints), TIM sprites + rocket, FreeDoom wall atlas, E1M1–E1M5.
+Plan milestones **M0–M6** are on `engine`. Demo polish: **title splash** (Press Start / Cross), **HUD status face** (health + pain), elevators/lifts, textured flats, capped dyn lights, TIM sprites + rocket, FreeDoom wall atlas, E1M1–E1M5.
 
 ## Local PC (you + DuckStation)
 
@@ -59,6 +59,6 @@ src/fx/           muzzle / blast particles + dyn lights
 tools/            WAD cooker + TIM generators (host)
 assets/disc/      CD DATA payloads
 assets/maps/      cooked FreeDoom subsets (DPM1 v3)
-assets/tex/       cooked 4bpp TIM atlases (walls/flats/sprites/weapons)
+assets/tex/       cooked 4bpp TIM atlases (walls/flats/sprites/weapons/hud face)
 ```
 

@@ -29,10 +29,11 @@ grep -q 'name="MAP5.BIN"' "$ISO_XML" || fail "iso.xml missing MAP5.BIN"
 grep -q 'name="PREFETC.TOC"' "$ISO_XML" || fail "iso.xml missing PREFETC.TOC"
 grep -q 'name="SFX.BIN"' "$ISO_XML" || fail "iso.xml missing SFX.BIN"
 
-grep -qE 'DOOMPS1_(M[56]|TEX|FDX|ELV)' "$ISO_XML" || fail "iso.xml volume not DOOMPS1_M5/M6/TEX/FDX/ELV"
+grep -qE 'DOOMPS1_(M[56]|TEX|FDX|ELV|HUD)' "$ISO_XML" || fail "iso.xml volume not DOOMPS1_M5/M6/TEX/FDX/ELV/HUD"
 
 [[ -f "$ROOT/assets/tex/wall_atlas.tim" ]] || fail "missing assets/tex/wall_atlas.tim"
 [[ -f "$ROOT/assets/tex/flats.tim" ]] || fail "missing assets/tex/flats.tim"
+[[ -f "$ROOT/assets/tex/hud_face.tim" ]] || fail "missing assets/tex/hud_face.tim"
 [[ -f "$ROOT/assets/disc/map4.bin" ]] || fail "missing assets/disc/map4.bin"
 [[ -f "$ROOT/assets/disc/map5.bin" ]] || fail "missing assets/disc/map5.bin"
 

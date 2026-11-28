@@ -20,7 +20,7 @@
 | `DATA/PREFETC.TOC` | Prefetch adjacency list |
 | `DATA/SFX.BIN` | Placeholder SFX bank header |
 
-Volume id: `DOOMPS1_FDX`. Single Mode-2 data track. Wall atlas embeds in the EXE (`assets/tex/wall_atlas.tim`). SFX currently embed via `.VAG` incbin; `DATA/SFX.BIN` remains a disc placeholder for a future streamed bank.
+Volume id: `DOOMPS1_HUD` (prior tips used `ELV` / `FDX` / `TEX`). Single Mode-2 data track. Wall / flat / sprite / weapon / HUD-face TIMs embed in the EXE. SFX currently embed via `.VAG` incbin; `DATA/SFX.BIN` remains a disc placeholder for a future streamed bank.
 
 ### Host checks
 

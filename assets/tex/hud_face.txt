@@ -1,0 +1,7 @@
+# hud face strip: u0 = slot*32, each 32×32
+0	healthy
+1	mid
+2	low
+3	crit
+4	ouch
+5	dead

@@ -142,10 +142,12 @@ int main(int argc, const char **argv)
 	DynLightWorld dynlights;
 	u16 map_slot = 0;
 	u16 exit_hold = 0;
+	u16 title_blink = 0;
+	bool on_title = true;
 	(void)argc;
 	(void)argv;
 
-	printf("doomps1 elev+flats+dynlight PAL %dx%d\n", SCREEN_W, SCREEN_H);
+	printf("doomps1 title+hud PAL %dx%d\n", SCREEN_W, SCREEN_H);
 
 	plat_init();
 	disc_init();
@@ -154,8 +156,7 @@ int main(int argc, const char **argv)
 	audio_init();
 	time_init();
 
-	start_map(map_slot, &map, &player, &entities, &items, &movers, &fx, &projectiles, &dynlights);
-
+	/* Title waits for Start/Cross before loading the first map. */
 	for (;;) {
 		PadState pad;
 		u32 ticks, i;
@@ -163,6 +164,24 @@ int main(int argc, const char **argv)
 
 		pad_poll(&pad);
 		ticks = time_begin_frame();
+
+		if (on_title) {
+			for (i = 0; i < ticks; i++) {
+				title_blink++;
+			}
+			if (pad.start_pressed || pad.fire_pressed) {
+				printf("title: start → gameplay\n");
+				on_title = false;
+				start_map(map_slot, &map, &player, &entities, &items, &movers,
+					&fx, &projectiles, &dynlights);
+			}
+			r_begin_frame();
+			r_draw_title(title_blink);
+			r_end_frame();
+			disc_update();
+			audio_update();
+			continue;
+		}
 
 		for (i = 0; i < ticks; i++) {
 			if (!map.exited && player.health > 0) {

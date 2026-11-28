@@ -24,6 +24,7 @@ void r_draw_items(const World *w, const Player *player, const ItemWorld *items);
 void r_draw_projectiles(const World *w, const Player *player, const ProjectileWorld *pw);
 void r_draw_viewmodel(const Player *player);
 void r_draw_hud(const Player *player, bool exited, const char *map_name);
+void r_draw_title(u16 blink);
 void r_draw_flash(const Player *player);
 void r_draw_particle_tile(i16 x, i16 y, i16 w, i16 h, u8 r, u8 g, u8 b);
 
