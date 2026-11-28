@@ -17,19 +17,19 @@ Plan milestones **M0–M6** are on `engine` (multi-map disc slots + SPU stub). A
 
 ## Local PC (you + DuckStation)
 
-Playtest is **on your machine** (BIOS stays local). Short path:
+Playtest is **on your machine** (BIOS stays local). **Git Bash / MinGW:**
 
 ```bash
 git clone https://github.com/strejf79/doomps1.git && cd doomps1
 git checkout engine && git pull
-./scripts/setup-psn00bsdk.sh          # Linux / WSL2
+./scripts/setup-psn00bsdk.sh          # picks Windows or Linux zips
 source third_party/psn00bsdk/env.sh
-make
+make doctor && make
 # DuckStation PAL → build/doomps1.cue
 ```
 
-Full local handoff (Windows notes, controls, TTY): **[docs/local-dev.md](docs/local-dev.md)**.  
-Also: [docs/build-and-run.md](docs/build-and-run.md), [docs/disc-layout.md](docs/disc-layout.md).
+Need `cmake` + `ninja` on PATH (`winget install Kitware.CMake Ninja-build.Ninja`).  
+Full handoff: **[docs/local-dev.md](docs/local-dev.md)**.
 
 Optional re-cook (host IWAD, not vendored):
 

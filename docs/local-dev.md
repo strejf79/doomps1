@@ -1,6 +1,6 @@
 # Local PC handoff (DuckStation)
 
-Cloud agents build the `.cue` here; **you** run DuckStation + BIOS on your machine. This is the supported playtest path.
+Cloud agents build the `.cue` here; **you** run DuckStation + BIOS on your machine.
 
 ## 1. Get the repo
 
@@ -11,20 +11,30 @@ git checkout engine
 git pull
 ```
 
-For textured walls before it lands on `engine`, use:
-
-```bash
-git checkout cursor/textured-walls-0fbf
-git pull
-```
-
 Canonical trunk is **`engine`**. Do not merge legacy `master` (old PSXDOOM-RE tree) into it.
 
 ## 2. Toolchain
 
-### Linux or WSL2 (recommended on Windows)
+### Git Bash / MinGW64 (Windows) — what you are on if the prompt is `MINGW64`
 
-Needs: `curl`, `unzip`, `cmake` ≥ 3.21, `ninja`, `python3`.
+Needs: `curl`, `unzip`, **cmake ≥ 3.21**, **ninja**, `python3` (optional cook).
+
+```bash
+# one-time host tools (PowerShell as Admin is fine):
+#   winget install Kitware.CMake Ninja-build.Ninja
+
+./scripts/setup-psn00bsdk.sh      # downloads Windows SDK + toolchain
+source third_party/psn00bsdk/env.sh
+echo "$PSN00BSDK_LIBS"            # must end with .../lib/libpsn00b
+make doctor                       # should say Ready
+make
+```
+
+If `make` says `PSN00BSDK_LIBS` is unset, you skipped `source …/env.sh` or setup never finished. Re-run both lines above.
+
+**Do not** reuse a Linux `env.sh` / Linux SDK tree on MinGW — paths and `.exe` names differ. Delete `third_party/psn00bsdk` and re-run setup if unsure.
+
+### Linux or WSL2
 
 ```bash
 ./scripts/setup-psn00bsdk.sh
@@ -33,26 +43,22 @@ make
 ./scripts/verify-disc-layout.sh
 ```
 
-### Native Windows (no WSL)
+### PowerShell (native Windows)
 
-1. Install [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK/releases) **Windows** zip + Nugget `mipsel-none-elf` toolchain.
-2. Set in PowerShell (adjust paths):
+After `./scripts/setup-psn00bsdk.sh` from Git Bash:
 
 ```powershell
-$env:PSN00BSDK_LIBS = "C:\path\to\lib\libpsn00b"
-$env:PATH = "C:\path\to\bin;" + $env:PATH
+. .\third_party\psn00bsdk\env.ps1
 cmake --preset default .
 cmake --build build
 ```
 
-Or use the repo `Dockerfile` from WSL/Linux if native setup fights you.
-
 ## 3. DuckStation
 
-1. Settings → BIOS → point at your PS1 BIOS (not in this repo).
-2. Console region **PAL** (engine framebuffer is **320×256**).
-3. File → Boot CD Image → `build/doomps1.cue` (same folder as `doomps1.bin`).
-4. Optional: enable TTY / stdout for `printf` boot lines (`tex: wall64…`, `map: disc E1M1…`).
+1. Settings → BIOS → your PS1 BIOS (not in this repo).
+2. Console region **PAL** (framebuffer **320×256**).
+3. File → Boot CD Image → `build/doomps1.cue`.
+4. Optional: enable TTY for boot `printf` lines.
 
 ### Controls
 
@@ -67,11 +73,9 @@ Or use the repo `Dockerfile` from WSL/Linux if native setup fights you.
 
 ## 4. After you play
 
-Note what breaks (black screen, no textures, wrong map, audio, crash) and paste TTY lines if any. Fixes land as PRs into `engine`.
+Paste what broke + any TTY lines. Fixes land as PRs into `engine`.
 
 ## 5. Optional host cook
-
-FreeDoom IWAD is **not** vendored:
 
 ```bash
 ./scripts/cook-freedoom-maps.sh /path/to/freedoom1.wad
