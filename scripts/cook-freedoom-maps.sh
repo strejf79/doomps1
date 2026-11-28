@@ -19,6 +19,14 @@ python3 "$ROOT/tools/cook_wad_textures.py" --wad "$WAD" \
   --textures BRICK7 BROWN1 STARTAN2 METAL1 \
   -o "$ROOT/assets/tex/wall_atlas.tim"
 
+# Floor/ceil flat atlas (VRAM below weapons). Falls back to host-gen if cook fails.
+if python3 "$ROOT/tools/cook_wad_textures.py" --wad "$WAD" --flats \
+  -o "$ROOT/assets/tex/flats.tim"; then
+  :
+else
+  python3 "$ROOT/tools/gen_flat_tim.py" "$ROOT/assets/tex/flats.tim"
+fi
+
 # Keep procedural brick as a fallback / unit tile for tooling.
 python3 "$ROOT/tools/gen_wall_tim.py" "$ROOT/assets/tex/wall64.tim"
 

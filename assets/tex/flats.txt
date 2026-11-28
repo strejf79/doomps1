@@ -1,0 +1,5 @@
+# flat atlas tile map (u0 = tile*64); VRAM (320,192)
+0	FLOOR0_1
+1	FLOOR4_8
+2	CEIL1_1
+3	FLAT5_7

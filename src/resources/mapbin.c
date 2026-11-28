@@ -1,11 +1,23 @@
 /*
  * Copyright (c) 2026 Johannes Brorsson. All Rights Reserved.
- * Load cooked DPM1 v2 .map.bin into runtime World.
+ * Load cooked DPM1 v2/v3 .map.bin into runtime World.
  */
 #include "engine/mapbin.h"
 
 #include <stdio.h>
 #include <string.h>
+
+#pragma pack(push, 1)
+/* v2 sector (no flat/elev trailer) for fail-soft loads of older cooks. */
+typedef struct MapBinSectorV2 {
+	i16 floor_y, ceil_y;
+	u8  color_id, brightness;
+	u8  light_r, light_g, light_b;
+	u8  lod;
+	i16 min_x, max_x, min_z, max_z;
+	u16 wall_begin, wall_count;
+} MapBinSectorV2;
+#pragma pack(pop)
 
 static Sector g_sec_arena[MAP_BUDGET_SECTORS];
 static Wall g_wall_arena[MAP_BUDGET_WALLS];
@@ -26,6 +38,8 @@ int mapbin_load(const void *data, u32 size, MapRuntime *out)
 	const MapBinHeader *hdr;
 	u32 need;
 	u16 i;
+	u16 ver;
+	u32 sec_stride;
 
 	memset(out, 0, sizeof(*out));
 	out->exit_sector = -1;
@@ -40,8 +54,9 @@ int mapbin_load(const void *data, u32 size, MapRuntime *out)
 		printf("mapbin: bad magic\n");
 		return -1;
 	}
-	if (hdr->version != MAPBIN_VERSION) {
-		printf("mapbin: unsupported version %u (need %u)\n", hdr->version, MAPBIN_VERSION);
+	ver = hdr->version;
+	if (ver != 2 && ver != MAPBIN_VERSION) {
+		printf("mapbin: unsupported version %u (need 2 or %u)\n", ver, MAPBIN_VERSION);
 		return -1;
 	}
 	if (hdr->sector_count == 0 || hdr->sector_count > MAP_BUDGET_SECTORS
@@ -51,8 +66,9 @@ int mapbin_load(const void *data, u32 size, MapRuntime *out)
 		return -1;
 	}
 
+	sec_stride = (ver >= 3) ? (u32)sizeof(MapBinSector) : (u32)sizeof(MapBinSectorV2);
 	need = (u32)sizeof(MapBinHeader)
-		+ (u32)hdr->sector_count * (u32)sizeof(MapBinSector)
+		+ (u32)hdr->sector_count * sec_stride
 		+ (u32)hdr->wall_count * (u32)sizeof(MapBinWall)
 		+ (u32)hdr->thing_count * (u32)sizeof(MapBinThing);
 	if (size < need || need > MAP_BUDGET_BYTES) {
@@ -62,23 +78,47 @@ int mapbin_load(const void *data, u32 size, MapRuntime *out)
 
 	p += sizeof(MapBinHeader);
 	for (i = 0; i < hdr->sector_count; i++) {
-		const MapBinSector *ms = (const MapBinSector *)p;
 		Sector *s = &g_sec_arena[i];
-		s->floor_y = ms->floor_y;
-		s->ceil_y = ms->ceil_y;
-		s->color_id = ms->color_id;
-		s->brightness = ms->brightness;
-		s->light.r = ms->light_r;
-		s->light.g = ms->light_g;
-		s->light.b = ms->light_b;
-		s->lod = ms->lod;
-		s->min_x = ms->min_x;
-		s->max_x = ms->max_x;
-		s->min_z = ms->min_z;
-		s->max_z = ms->max_z;
-		s->wall_begin = ms->wall_begin;
-		s->wall_count = ms->wall_count;
-		p += sizeof(MapBinSector);
+		if (ver >= 3) {
+			const MapBinSector *ms = (const MapBinSector *)p;
+			s->floor_y = ms->floor_y;
+			s->ceil_y = ms->ceil_y;
+			s->color_id = ms->color_id;
+			s->brightness = ms->brightness;
+			s->light.r = ms->light_r;
+			s->light.g = ms->light_g;
+			s->light.b = ms->light_b;
+			s->lod = ms->lod;
+			s->min_x = ms->min_x;
+			s->max_x = ms->max_x;
+			s->min_z = ms->min_z;
+			s->max_z = ms->max_z;
+			s->wall_begin = ms->wall_begin;
+			s->wall_count = ms->wall_count;
+			s->flat_floor = ms->flat_floor;
+			s->flat_ceil = ms->flat_ceil;
+			s->elev = ms->elev;
+		} else {
+			const MapBinSectorV2 *ms = (const MapBinSectorV2 *)p;
+			s->floor_y = ms->floor_y;
+			s->ceil_y = ms->ceil_y;
+			s->color_id = ms->color_id;
+			s->brightness = ms->brightness;
+			s->light.r = ms->light_r;
+			s->light.g = ms->light_g;
+			s->light.b = ms->light_b;
+			s->lod = ms->lod;
+			s->min_x = ms->min_x;
+			s->max_x = ms->max_x;
+			s->min_z = ms->min_z;
+			s->max_z = ms->max_z;
+			s->wall_begin = ms->wall_begin;
+			s->wall_count = ms->wall_count;
+			s->flat_floor = (u8)(i & 3);
+			s->flat_ceil = (u8)((i + 1) & 3);
+			s->elev = ((i % 4) == 3) ? 1 : 0;
+		}
+		p += sec_stride;
 	}
 	for (i = 0; i < hdr->wall_count; i++) {
 		const MapBinWall *mw = (const MapBinWall *)p;
@@ -124,8 +164,8 @@ int mapbin_load(const void *data, u32 size, MapRuntime *out)
 	out->flags = hdr->flags;
 	out->exited = false;
 
-	printf("mapbin v2: %u secs %u walls %u things exit=%d bytes~%u\n",
-		hdr->sector_count, hdr->wall_count, hdr->thing_count,
+	printf("mapbin v%u: %u secs %u walls %u things exit=%d bytes~%u\n",
+		ver, hdr->sector_count, hdr->wall_count, hdr->thing_count,
 		hdr->exit_sector, need);
 	return 0;
 }

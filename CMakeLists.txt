@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.21)
 project(
 	doomps1
 	LANGUAGES    C ASM
-	VERSION 0.9.0
+	VERSION 0.9.1
 	DESCRIPTION "From-scratch PS1 Doom-style engine (PAL 320x256)"
 )
 
@@ -28,6 +28,7 @@ set(ENGINE_SOURCES
 	src/weapons/hitscan.c
 	src/weapons/projectile.c
 	src/fx/particles.c
+	src/fx/dynlight.c
 	src/items/pickups.c
 )
 
@@ -45,6 +46,7 @@ psn00bsdk_target_incbin(doomps1 PRIVATE sfx_footstep  ${PROJECT_SOURCE_DIR}/asse
 psn00bsdk_target_incbin(doomps1 PRIVATE sfx_music_loop ${PROJECT_SOURCE_DIR}/assets/sfx/music_loop.vag)
 psn00bsdk_target_incbin(doomps1 PRIVATE sfx_silence   ${PROJECT_SOURCE_DIR}/assets/sfx/silence.vag)
 psn00bsdk_target_incbin(doomps1 PRIVATE tex_wall_atlas ${PROJECT_SOURCE_DIR}/assets/tex/wall_atlas.tim)
+psn00bsdk_target_incbin(doomps1 PRIVATE tex_flats ${PROJECT_SOURCE_DIR}/assets/tex/flats.tim)
 psn00bsdk_target_incbin(doomps1 PRIVATE tex_sprites ${PROJECT_SOURCE_DIR}/assets/tex/sprites.tim)
 psn00bsdk_target_incbin(doomps1 PRIVATE tex_weapons ${PROJECT_SOURCE_DIR}/assets/tex/weapons.tim)
 # Procedural assets/tex/wall64.tim kept for host tooling (gen_wall_tim.py); not embedded.

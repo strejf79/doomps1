@@ -16,6 +16,9 @@ typedef struct Rgb8 {
 #define WALL_TEX_SHIFT 1
 #define WALL_TEX_MASK  0x06
 #define WALL_TEX_ID(flags) (((flags) & WALL_TEX_MASK) >> WALL_TEX_SHIFT)
+#define WALL_FLAG_LIFT 0x08 /* use-trigger for tagged elevator / platform */
+
+#define FLAT_NONE 0xFF /* sector flat_floor / flat_ceil: solid G4 fallback */
 
 typedef struct Wall {
 	i16 x0, z0;
@@ -32,6 +35,9 @@ typedef struct Sector {
 	u8  brightness;
 	Rgb8 light;
 	u8  lod; /* 0 full, 1 far LOD */
+	u8  flat_floor; /* atlas tile 0..3, or FLAT_NONE */
+	u8  flat_ceil;
+	u8  elev; /* 1 = lift / platform sector */
 	i16 min_x, max_x;
 	i16 min_z, max_z;
 	u16 wall_begin;

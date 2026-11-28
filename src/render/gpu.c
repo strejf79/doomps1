@@ -2,10 +2,12 @@
  * Copyright (c) 2026 Johannes Brorsson. All Rights Reserved.
  * Double-buffered OT + GTE hybrid 2.5D with colored static Gouraud lighting.
  *
- * Floors/ceilings: POLY_G4. Walls: POLY_GT4 + FreeDoom 4bpp TIM atlas.
+ * Floors/ceilings: POLY_GT4 flat atlas (fallback POLY_G4). Walls: POLY_GT4.
  * Actors/items/projectiles: POLY_FT4 billboards. Viewmodel: screen POLY_FT4.
+ * Dynamic lights: ≤4 temporary vertex RGB bumps on top of baked sector light.
  */
 #include "engine/render.h"
+#include "engine/dynlight.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -18,6 +20,7 @@
 #define OT_LEN       256
 #define PRIM_BUF_LEN 32768
 #define WALL_TILE_PX 64
+#define FLAT_TILE_PX 64
 #define SPR_SLOT_W   32
 #define WPN_SLOT_W   64
 
@@ -38,6 +41,9 @@ static RenderCtx g_ctx;
 static u16 g_wall_tpage;
 static u16 g_wall_clut;
 static bool g_wall_tex_ok;
+static u16 g_flat_tpage;
+static u16 g_flat_clut;
+static bool g_flat_tex_ok;
 static u16 g_spr_tpage;
 static u16 g_spr_clut;
 static bool g_spr_tex_ok;
@@ -45,8 +51,9 @@ static u16 g_wpn_tpage;
 static u16 g_wpn_clut;
 static bool g_wpn_tex_ok;
 
-/* FreeDoom 4×64 atlas (incbin). Procedural wall64.tim kept for host tooling. */
+/* FreeDoom 4×64 atlases (incbin). Procedural wall64.tim kept for host tooling. */
 extern const u32 tex_wall_atlas[];
+extern const u32 tex_flats[];
 extern const u32 tex_sprites[];
 extern const u32 tex_weapons[];
 
@@ -77,8 +84,15 @@ static void r_load_tim(
 static void r_load_textures(void)
 {
 	r_load_tim(tex_wall_atlas, &g_wall_tpage, &g_wall_clut, &g_wall_tex_ok, "wall_atlas");
+	r_load_tim(tex_flats, &g_flat_tpage, &g_flat_clut, &g_flat_tex_ok, "flats");
 	r_load_tim(tex_sprites, &g_spr_tpage, &g_spr_clut, &g_spr_tex_ok, "sprites");
 	r_load_tim(tex_weapons, &g_wpn_tpage, &g_wpn_clut, &g_wpn_tex_ok, "weapons");
+}
+
+static Rgb8 vert_lit(const World *w, i16 sec_i, i16 x, i16 z)
+{
+	Rgb8 L = world_vert_light(w, sec_i, x, z);
+	return dynlight_apply(dynlight_get_active(), L, x, z);
 }
 
 void r_init(void)
@@ -213,17 +227,18 @@ static int submit_gquad(
 	return 1;
 }
 
-static int submit_gtquad(
+static int submit_gtquad_tex(
 	SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3,
 	Rgb8 c0, Rgb8 c1, Rgb8 c2, Rgb8 c3,
 	u8 u0, u8 v0t, u8 u1, u8 v1t, u8 u2, u8 v2t, u8 u3, u8 v3t,
+	u16 tpage, u16 clut, bool tex_ok,
 	int backface_cull
 )
 {
 	int p;
 	POLY_GT4 *poly;
 
-	if (!g_wall_tex_ok) {
+	if (!tex_ok) {
 		return submit_gquad(v0, v1, v2, v3, c0, c1, c2, c3, backface_cull);
 	}
 
@@ -269,13 +284,27 @@ static int submit_gtquad(
 	setRGB2(poly, c2.r, c2.g, c2.b);
 	setRGB3(poly, c3.r, c3.g, c3.b);
 	setUV4(poly, u0, v0t, u1, v1t, u2, v2t, u3, v3t);
-	poly->tpage = g_wall_tpage;
-	poly->clut = g_wall_clut;
+	poly->tpage = tpage;
+	poly->clut = clut;
 
 	addPrim(&g_ctx.buf[g_ctx.active].ot[p >> 2], poly);
 	g_ctx.next += sizeof(POLY_GT4);
 	assert(g_ctx.next <= &g_ctx.buf[g_ctx.active].prims[PRIM_BUF_LEN]);
 	return 1;
+}
+
+static int submit_gtquad(
+	SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3,
+	Rgb8 c0, Rgb8 c1, Rgb8 c2, Rgb8 c3,
+	u8 u0, u8 v0t, u8 u1, u8 v1t, u8 u2, u8 v2t, u8 u3, u8 v3t,
+	int backface_cull
+)
+{
+	return submit_gtquad_tex(
+		v0, v1, v2, v3, c0, c1, c2, c3,
+		u0, v0t, u1, v1t, u2, v2t, u3, v3t,
+		g_wall_tpage, g_wall_clut, g_wall_tex_ok, backface_cull
+	);
 }
 
 /* Camera-facing textured billboard (POLY_FT4). */
@@ -341,6 +370,28 @@ static int submit_billboard_ft4(
 	return 1;
 }
 
+static void draw_flat_quad(
+	SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3,
+	Rgb8 c0, Rgb8 c1, Rgb8 c2, Rgb8 c3,
+	u8 tile
+)
+{
+	u8 u0, u1;
+
+	if (tile == FLAT_NONE || !g_flat_tex_ok) {
+		submit_gquad(v0, v1, v2, v3, c0, c1, c2, c3, 0);
+		return;
+	}
+	tile = (u8)(tile & 3);
+	u0 = (u8)(tile * FLAT_TILE_PX);
+	u1 = (u8)(u0 + FLAT_TILE_PX - 1);
+	submit_gtquad_tex(
+		v0, v1, v2, v3, c0, c1, c2, c3,
+		u0, 0, u1, 0, u0, 63, u1, 63,
+		g_flat_tpage, g_flat_clut, g_flat_tex_ok, 0
+	);
+}
+
 static void draw_sector_flats(const World *w, i16 sec_i)
 {
 	const Sector *s = &w->sectors[sec_i];
@@ -349,28 +400,28 @@ static void draw_sector_flats(const World *w, i16 sec_i)
 	Rgb8 albedo_floor = { 200, 200, 200 };
 	Rgb8 albedo_ceil = { 120, 120, 120 };
 
-	/* Corner lights: blend on portal-adjacent corners. */
-	c[0] = world_shade(albedo_floor, world_vert_light(w, sec_i, s->min_x, s->min_z));
-	c[1] = world_shade(albedo_floor, world_vert_light(w, sec_i, s->max_x, s->min_z));
-	c[2] = world_shade(albedo_floor, world_vert_light(w, sec_i, s->min_x, s->max_z));
-	c[3] = world_shade(albedo_floor, world_vert_light(w, sec_i, s->max_x, s->max_z));
+	/* Corner lights: baked + optional dynlight bump. Far LOD keeps flats. */
+	c[0] = world_shade(albedo_floor, vert_lit(w, sec_i, s->min_x, s->min_z));
+	c[1] = world_shade(albedo_floor, vert_lit(w, sec_i, s->max_x, s->min_z));
+	c[2] = world_shade(albedo_floor, vert_lit(w, sec_i, s->min_x, s->max_z));
+	c[3] = world_shade(albedo_floor, vert_lit(w, sec_i, s->max_x, s->max_z));
 
 	setVector(&v[0], s->min_x, s->floor_y, s->min_z);
 	setVector(&v[1], s->max_x, s->floor_y, s->min_z);
 	setVector(&v[2], s->min_x, s->floor_y, s->max_z);
 	setVector(&v[3], s->max_x, s->floor_y, s->max_z);
-	submit_gquad(&v[0], &v[2], &v[1], &v[3], c[0], c[2], c[1], c[3], 0);
+	draw_flat_quad(&v[0], &v[2], &v[1], &v[3], c[0], c[2], c[1], c[3], s->flat_floor);
 
-	c[0] = world_shade(albedo_ceil, world_vert_light(w, sec_i, s->min_x, s->min_z));
-	c[1] = world_shade(albedo_ceil, world_vert_light(w, sec_i, s->max_x, s->min_z));
-	c[2] = world_shade(albedo_ceil, world_vert_light(w, sec_i, s->min_x, s->max_z));
-	c[3] = world_shade(albedo_ceil, world_vert_light(w, sec_i, s->max_x, s->max_z));
+	c[0] = world_shade(albedo_ceil, vert_lit(w, sec_i, s->min_x, s->min_z));
+	c[1] = world_shade(albedo_ceil, vert_lit(w, sec_i, s->max_x, s->min_z));
+	c[2] = world_shade(albedo_ceil, vert_lit(w, sec_i, s->min_x, s->max_z));
+	c[3] = world_shade(albedo_ceil, vert_lit(w, sec_i, s->max_x, s->max_z));
 
 	setVector(&v[0], s->min_x, s->ceil_y, s->min_z);
 	setVector(&v[1], s->max_x, s->ceil_y, s->min_z);
 	setVector(&v[2], s->min_x, s->ceil_y, s->max_z);
 	setVector(&v[3], s->max_x, s->ceil_y, s->max_z);
-	submit_gquad(&v[0], &v[1], &v[2], &v[3], c[0], c[1], c[2], c[3], 0);
+	draw_flat_quad(&v[0], &v[1], &v[2], &v[3], c[0], c[1], c[2], c[3], s->flat_ceil);
 }
 
 static int draw_wall(const World *w, i16 sec_i, const Wall *wall)
@@ -384,8 +435,8 @@ static int draw_wall(const World *w, i16 sec_i, const Wall *wall)
 		return 0;
 	}
 
-	c0 = world_shade(albedo, world_vert_light(w, sec_i, wall->x0, wall->z0));
-	c1 = world_shade(albedo, world_vert_light(w, sec_i, wall->x1, wall->z1));
+	c0 = world_shade(albedo, vert_lit(w, sec_i, wall->x0, wall->z0));
+	c1 = world_shade(albedo, vert_lit(w, sec_i, wall->x1, wall->z1));
 	c2 = c0;
 	c3 = c1;
 

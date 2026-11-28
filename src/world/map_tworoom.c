@@ -26,13 +26,15 @@ static Sector g_sectors[] = {
 		.floor_y = 0, .ceil_y = -180,
 		.color_id = 1, .brightness = 220,
 		.light = { 255, 72, 48 }, .lod = 0,
+		.flat_floor = 0, .flat_ceil = 2, .elev = 0,
 		.min_x = -200, .max_x = 200, .min_z = -200, .max_z = 199,
 		.wall_begin = 0, .wall_count = 6
 	},
 	{
-		.floor_y = 0, .ceil_y = -180,
+		.floor_y = -24, .ceil_y = -204,
 		.color_id = 2, .brightness = 220,
 		.light = { 48, 160, 255 }, .lod = 0,
+		.flat_floor = 1, .flat_ceil = 2, .elev = 1,
 		.min_x = -200, .max_x = 200, .min_z = 200, .max_z = 600,
 		.wall_begin = 6, .wall_count = 6
 	}
